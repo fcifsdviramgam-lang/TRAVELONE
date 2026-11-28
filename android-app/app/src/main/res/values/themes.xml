@@ -1,6 +1,6 @@
 <resources>
     <style name="Theme.TravelOne" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#1D4ED8</item>
-        <item name="android:statusBarColor">#1D4ED8</item>
+        <item name="colorPrimary">#0066FF</item>
+        <item name="android:statusBarColor">#0066FF</item>
     </style>
 </resources>

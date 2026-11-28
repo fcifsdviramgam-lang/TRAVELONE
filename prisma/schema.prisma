@@ -14,7 +14,7 @@ model User {
   googleId           String?              @unique
   authProvider       String               @default("credentials") // credentials, google, hybrid
   fullName           String
-  phone              String?
+  phone              String?              @unique
   role               String               @default("employee") // super_admin, administrator, manager, partner, employee, viewer
   department         String               @default("General")
   preferredLang      String               @default("en")       // en, hi, gu
@@ -45,6 +45,10 @@ model User {
   savedAddresses     SavedAddress[]
   savedPassengers    SavedPassenger[]
   bookings           Booking[]
+  aiBookingProposals AiBookingProposal[]
+  tripRequests       TripRequest[]
+  paymentOrders      PaymentOrder[]
+  userApprovals      UserApproval[]
   payments           PaymentTransaction[]
   partnerProfile     PartnerProfile?
 
@@ -88,6 +92,7 @@ model SavedPassenger {
   gender              String?
   idType              String?  // Aadhaar, PAN, Passport, Driving License
   idLast4             String?
+  encryptedIdEnc      String?
   accessibilityNeeds  String?  // Wheelchair, Reduced Walking, Visual Assist
   seatPreference      String?
   createdAt           DateTime @default(now())
@@ -124,6 +129,8 @@ model Trip {
   comments            RecordComment[]
   expenses            Expense[]
   documents           Document[]
+  bookings            Booking[]
+  aiBookingProposals  AiBookingProposal[]
 
   @@index([ownerId, status])
   @@index([deletedAt])
@@ -201,6 +208,7 @@ model Booking {
   id                 String               @id @default(uuid())
   bookingCode        String               @unique
   userId             String
+  tripId             String?
   originAddress      String
   destinationAddress String
   journeyCategory    String               @default("Best Overall")
@@ -217,13 +225,20 @@ model Booking {
   status             String               @default("confirmed") // pending_payment, confirmed, partial_failure, active, completed, cancelled, refunded
   disruptionAlert    String?
   idempotencyKey     String?              @unique
+  tripRequestId      String?
+  lifecycleState     String               @default("BOOKING_CONFIRMED")
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 
   user               User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip               Trip?                @relation(fields: [tripId], references: [id], onDelete: SetNull)
   segments           BookingSegment[]
   payments           PaymentTransaction[]
   shareLinks         ShareLink[]
+  attempts           BookingAttempt[]
+  events             BookingEvent[]
+  cancellations      CancellationRecord[]
+  refunds            RefundRecord[]
 
   @@index([userId, status])
   @@index([createdAt])
@@ -274,6 +289,8 @@ model PaymentTransaction {
   commissionInr   Decimal  @default(0) @db.Decimal(12, 2)
   status          String   @default("captured") // created, captured, failed, refunded
   refundAmountInr Decimal  @default(0) @db.Decimal(12, 2)
+  paymentOrderId  String?
+  webhookEventId  String?  @unique
   createdAt       DateTime @default(now())
 
   booking         Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -562,4 +579,243 @@ model AppSetting {
   key       String   @id
   value     Json
   updatedAt DateTime @updatedAt
+}
+
+model AiBookingProposal {
+  id                  String   @id @default(uuid())
+  proposalCode        String   @unique
+  userId              String
+  tripId              String?
+  origin              String
+  destination         String
+  travelDate          String
+  departureTime       String   @default("07:00")
+  passengerCount      Int      @default(1)
+  passengersJson      Json     @default("[]")
+  selectedOptionJson  Json
+  alternativesJson    Json     @default("[]")
+  quoteToken          String
+  subtotalInr         Decimal  @db.Decimal(12, 2)
+  convenienceFeeInr   Decimal  @default(49) @db.Decimal(12, 2)
+  gstAmountInr        Decimal  @default(0) @db.Decimal(12, 2)
+  discountInr         Decimal  @default(0) @db.Decimal(12, 2)
+  totalPayableInr     Decimal  @db.Decimal(12, 2)
+  promoCode           String?
+  availabilitySummary String
+  aiRationale         String
+  status              String   @default("pending_confirmation") // pending_confirmation, booked, partial_failure, expired, cancelled
+  bookingId           String?
+  expiresAt           DateTime
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip                Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([tripId])
+}
+
+// ==============================================================================
+// AUTONOMOUS AI MULTI-MODAL BOOKING LIFECYCLE MODELS (v13)
+// ==============================================================================
+
+model TripRequest {
+  id                  String              @id @default(uuid())
+  requestCode         String              @unique
+  userId              String
+  rawPrompt           String?
+  pickupAddress       String
+  destinationAddress  String
+  tripType            String              @default("one_way") // one_way | round_trip
+  departureDate       String              // YYYY-MM-DD
+  departureTime       String              @default("07:00")
+  expectedArrivalTime String?
+  returnDate          String?
+  adults              Int                 @default(1)
+  children            Int                 @default(0)
+  seniors             Int                 @default(0)
+  maxBudgetInr        Decimal?            @db.Decimal(12, 2)
+  preferredModesJson  Json                @default("[]")
+  preferredClass      String?
+  luggage             String              @default("medium")
+  accessibleOnly      Boolean             @default(false)
+  maxWalkKm           Float?
+  maxTransfers        Int?
+  foodPreference      String?
+  refundableOnly      Boolean             @default(false)
+  preferredOperators  Json                @default("[]")
+  lifecycleState      String              @default("OPTIONS_AVAILABLE")
+  optionsJson         Json                @default("[]")
+  selectedOptionId    String?
+  selectedOptionJson  Json?
+  masterBookingId     String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  availabilityChecks  AvailabilityCheck[]
+  reservationHolds    ReservationHold[]
+  approvals           UserApproval[]
+  paymentOrders       PaymentOrder[]
+
+  @@index([userId, lifecycleState])
+  @@index([createdAt])
+}
+
+model AvailabilityCheck {
+  id                  String      @id @default(uuid())
+  tripRequestId       String
+  selectedOptionId    String
+  allAvailable        Boolean     @default(true)
+  priceChanged        Boolean     @default(false)
+  previousSubtotalInr Decimal     @db.Decimal(12, 2)
+  verifiedSubtotalInr Decimal     @db.Decimal(12, 2)
+  segmentResultsJson  Json        @default("[]")
+  alternativesJson    Json        @default("[]")
+  checkedAt           DateTime    @default(now())
+
+  tripRequest         TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+
+  @@index([tripRequestId, checkedAt])
+}
+
+model ReservationHold {
+  id              String      @id @default(uuid())
+  holdCode        String      @unique
+  tripRequestId   String
+  userId          String
+  optionId        String
+  quoteToken      String
+  itineraryHash   String
+  subtotalInr     Decimal     @db.Decimal(12, 2)
+  taxesAndFeesInr Decimal     @db.Decimal(12, 2)
+  totalPayableInr Decimal     @db.Decimal(12, 2)
+  status          String      @default("active") // active, approved, consumed, expired, released
+  expiresAt       DateTime
+  createdAt       DateTime    @default(now())
+
+  tripRequest     TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+
+  @@index([tripRequestId, status])
+  @@index([expiresAt])
+}
+
+model UserApproval {
+  id               String      @id @default(uuid())
+  tripRequestId    String
+  userId           String
+  holdId           String
+  itineraryVersion Int         @default(1)
+  itineraryHash    String
+  approvedAmountInr Decimal    @db.Decimal(12, 2)
+  termsAccepted    Boolean     @default(true)
+  termsVersion     String      @default("2026.1")
+  passengersJson   Json        @default("[]")
+  ipAddress        String?
+  approvedAt       DateTime    @default(now())
+
+  tripRequest      TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tripRequestId, approvedAt])
+}
+
+model PaymentOrder {
+  id                String      @id @default(uuid())
+  orderCode         String      @unique
+  tripRequestId     String
+  userId            String
+  approvalId        String
+  gateway           String      @default("sandbox") // sandbox | razorpay | cashfree | stripe
+  gatewayOrderId    String      @unique
+  gatewayPaymentId  String?
+  method            String      @default("upi")     // upi | card | netbanking | wallet
+  amountInr         Decimal     @db.Decimal(12, 2)
+  convenienceFeeInr Decimal     @default(49) @db.Decimal(12, 2)
+  gstAmountInr      Decimal     @default(0) @db.Decimal(12, 2)
+  discountInr       Decimal     @default(0) @db.Decimal(12, 2)
+  promoCode         String?
+  status            String      @default("created") // created | authorized | verified | failed | refunded
+  idempotencyKey    String      @unique
+  verifiedVia       String?     // sandbox_capture | webhook_hmac | gateway_verify
+  verifiedAt        DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  tripRequest       TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([tripRequestId])
+}
+
+model BookingAttempt {
+  id              String   @id @default(uuid())
+  bookingId       String
+  segmentOrder    Int
+  attemptNumber   Int      @default(1)
+  providerName    String
+  idempotencyKey  String
+  outcome         String   // confirmed | timeout_recovered | failed | compensated
+  providerRef     String?
+  errorMessage    String?
+  durationMs      Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  booking         Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, segmentOrder])
+}
+
+model BookingEvent {
+  id             String   @id @default(uuid())
+  bookingId      String
+  lifecycleState String
+  stageMessage   String
+  detailsJson    Json     @default("{}")
+  createdAt      DateTime @default(now())
+
+  booking        Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+}
+
+model CancellationRecord {
+  id                  String   @id @default(uuid())
+  cancellationCode    String   @unique
+  bookingId           String
+  userId              String
+  scope               String   @default("full") // full | segment
+  segmentIdsJson      Json     @default("[]")
+  reason              String?
+  nonRefundableInr    Decimal  @default(0) @db.Decimal(12, 2)
+  eligibleRefundInr   Decimal  @default(0) @db.Decimal(12, 2)
+  status              String   @default("cancelled") // cancellation_pending | cancelled
+  createdAt           DateTime @default(now())
+
+  booking             Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+}
+
+model RefundRecord {
+  id                  String   @id @default(uuid())
+  refundCode          String   @unique
+  bookingId           String
+  userId              String
+  gateway             String   @default("sandbox")
+  gatewayRefundId     String?
+  amountInr           Decimal  @db.Decimal(12, 2)
+  nonRefundableFeeInr Decimal  @default(0) @db.Decimal(12, 2)
+  refundType          String   @default("full") // full | partial
+  reason              String?
+  status              String   @default("refunded") // refund_pending | partially_refunded | refunded | failed
+  processedAt         DateTime @default(now())
+  createdAt           DateTime @default(now())
+
+  booking             Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@index([userId, status])
 }
