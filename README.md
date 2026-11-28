@@ -1,5 +1,19 @@
 # TravelOne v9 — Security-Hardened Full-Stack Multimodal Platform
 
+## Render deployment
+
+The GitHub repository uses `travel-one-render-source.zip` as the complete web-app source bundle. Render extracts it before installing the locked dependencies, testing, and building. The archive includes `src/`, `prisma/`, `public/`, and project configuration; it excludes dependencies, build output, credentials, uploaded documents, and the separate Android app. For future changes, replace this archive with an updated source bundle and keep the root `render.yaml` in sync. Editing root files alone can be overwritten by extraction.
+
+The Blueprint creates a free Node.js web service and a free PostgreSQL database in Singapore. The database accepts private-network connections only. Startup applies the initial Prisma migration and idempotent seed before serving requests. Use this initial migration only with a new empty database.
+
+Sign in as `admin@travelone.app`. The generated initial password is stored in the web service's `SEED_ADMIN_PASSWORD` environment variable in Render. It is never committed to source. Update the password from the application's profile after first sign-in. Keep `AUTH_SECRET` and `ENCRYPTION_KEY` stable across redeployments.
+
+The app automatically uses `RENDER_EXTERNAL_URL` for authentication callbacks and password reset links. For a custom domain, set `NEXT_PUBLIC_APP_URL` to the public HTTPS origin.
+
+Optional integrations require their own environment values: `GEMINI_API_KEY` for Gemini; `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for Google sign-in; `RESEND_API_KEY` and a verified `EMAIL_FROM` for password reset email; and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, and optionally `S3_REGION` for durable uploads. Payment and SMS providers retain the app's existing sandbox/development defaults until configured.
+
+Free Render services sleep after inactivity and have ephemeral local storage. Local document uploads are lost on restart or redeploy; configure S3 before storing important documents. Free Render PostgreSQL expires after 30 days; upgrade or export data before expiry. See https://render.com/docs/free.
+
 **Brand:** TravelOne  
 **Tagline:** *One Platform. Every Transport. Door to Door.*
 
