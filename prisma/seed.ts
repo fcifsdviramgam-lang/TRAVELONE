@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
@@ -65,7 +65,7 @@ async function main() {
     await prisma.appSetting.upsert({
       where: { key: item.key },
       update: {},
-      create: { key: item.key, value: item.value },
+      create: { key: item.key, value: item.value as Prisma.InputJsonValue },
     });
   }
 

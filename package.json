@@ -1,6 +1,6 @@
 {
   "name": "travelone",
-  "version": "14.0.0",
+  "version": "15.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -13,7 +13,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start:prod": "npx prisma db push --skip-generate && next start"
   },
   "dependencies": {
     "@prisma/client": "^6.3.1",
@@ -23,7 +24,7 @@
     "lucide-react": "^0.474.0",
     "mammoth": "^1.8.0",
     "next": "^15.1.6",
-    "otplib": "^12.0.1",
+    "otplib": "12.0.1",
     "pdf-parse": "^1.1.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
@@ -46,5 +47,8 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

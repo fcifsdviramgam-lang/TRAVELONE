@@ -5,8 +5,8 @@ services:
     region: singapore
     plan: free
     healthCheckPath: /api/health
-    buildCommand: npm install --include=dev && npx prisma generate && npx prisma db push && npm run build
-    startCommand: npm run start
+    buildCommand: npm install --include=dev --legacy-peer-deps && npx prisma generate && npm run build
+    startCommand: npm run start:prod
     envVars:
       - key: NODE_ENV
         value: production
