@@ -1,3 +1,5 @@
+import type { DoorPoint } from "@/lib/routing/door-location";
+
 export type TransportMode =
   | "flight"
   | "train"
@@ -327,12 +329,16 @@ export interface CompleteJourneyOption {
   explanation: string;
   modesUsed: TransportMode[];
   quoteToken?: string;
+  availabilityToken?: string;
+  availabilityPassengers?: number;
   segments: JourneySegment[];
 }
 
 export interface JourneySearchRequest {
   origin: string;
   destination: string;
+  originPoint?: DoorPoint;
+  destinationPoint?: DoorPoint;
   tripType: "one_way" | "round_trip" | "multi_city";
   travelDate: string; // YYYY-MM-DD
   departureTime: string; // HH:MM

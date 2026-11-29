@@ -5,23 +5,36 @@ import { planMultimodalJourneys, planMultimodalJourneysDetailed, type PartnerRou
 import { INDIAN_HUBS, findNearestHubByCoords, resolveHub } from "@/lib/providers/hubs";
 import { fetchDestinationWeather } from "@/lib/weather";
 import { signJourneyQuote } from "@/lib/booking/quote-signature";
-import type { TransportMode } from "@/lib/providers/types";
+import { doorPointSchema } from "@/lib/routing/door-location";
+import { signAvailability } from "@/lib/booking/availability";
+import type { CompleteJourneyOption, TransportMode } from "@/lib/providers/types";
+
+const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => {
+  const parsed = new Date(d);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
+}, "Choose a valid travel date.");
+const timeString = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 const searchSchema = z.object({
-  origin: z.string().min(2).max(160),
-  destination: z.string().min(2).max(160),
+  origin: z.string().min(2).max(240),
+  destination: z.string().min(2).max(240),
+  originPoint: doorPointSchema.optional(),
+  destinationPoint: doorPointSchema.optional(),
+  requireKnownLocations: z.boolean().optional(),
   tripType: z.enum(["one_way", "round_trip", "multi_city"]).default("one_way"),
-  travelDate: z.string().min(8),
-  departureTime: z.string().default("07:00"),
-  returnDate: z.string().optional(),
-  returnTime: z.string().optional(),
+  travelDate: dateString,
+  departureTime: timeString.default("07:00"),
+  returnDate: dateString.optional(),
+  returnTime: timeString.optional(),
   extraStops: z
     .array(
       z.object({
-        origin: z.string().min(2),
-        destination: z.string().min(2),
-        travelDate: z.string().min(8),
-        departureTime: z.string().default("09:00"),
+        origin: z.string().min(2).max(240),
+        destination: z.string().min(2).max(240),
+        originPoint: doorPointSchema.optional(),
+        destinationPoint: doorPointSchema.optional(),
+        travelDate: dateString,
+        departureTime: timeString.default("09:00"),
       })
     )
     .optional(),
@@ -84,6 +97,13 @@ export async function POST(req: Request) {
       );
     }
 
+    const d = parsed.data;
+    const extras = d.tripType === "multi_city" ? d.extraStops?.slice(0, 3) ?? [] : [];
+    if (d.requireKnownLocations && [d, ...extras].some(leg =>
+      (!leg.originPoint && !INDIAN_HUBS.includes(resolveHub(leg.origin).hub)) ||
+      (!leg.destinationPoint && !INDIAN_HUBS.includes(resolveHub(leg.destination).hub))
+    )) return NextResponse.json({ error: "Choose a matching address or map pin for each place outside our supported cities." }, { status: 422 });
+
     let partnerFeed: PartnerRouteFeed[] = [];
     try {
       const dbRoutes = await prisma.partnerRoute.findMany({
@@ -109,7 +129,11 @@ export async function POST(req: Request) {
       // Safe fallback when partner table is empty
     }
 
-    const d = parsed.data;
+    const passengers = Math.max(1, d.adults + d.children + d.seniors);
+    const withQuotes = (j: CompleteJourneyOption) => ({
+      ...j, quoteToken: signJourneyQuote(j.segments),
+      availabilityToken: signAvailability(passengers, j.segments), availabilityPassengers: passengers,
+    });
     const baseReq = {
       ...d,
       preferredModes: d.preferredModes as TransportMode[] | undefined,
@@ -117,7 +141,7 @@ export async function POST(req: Request) {
     };
 
     const detailed = planMultimodalJourneysDetailed(baseReq, partnerFeed);
-    const journeys = detailed.journeys.map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) }));
+    const journeys = detailed.journeys.map(withQuotes);
 
     // Round-trip return journeys
     const returnJourneys =
@@ -127,6 +151,8 @@ export async function POST(req: Request) {
               ...baseReq,
               origin: d.destination,
               destination: d.origin,
+              originPoint: d.destinationPoint,
+              destinationPoint: d.originPoint,
               travelDate:
                 d.returnDate ||
                 new Date(new Date(d.travelDate).getTime() + 86400000 * 2)
@@ -135,7 +161,7 @@ export async function POST(req: Request) {
               departureTime: d.returnTime || "17:00",
             },
             partnerFeed
-          ).slice(0, 4).map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) }))
+          ).slice(0, 4).map(withQuotes)
         : [];
 
     // Multi-city extra legs
@@ -151,16 +177,20 @@ export async function POST(req: Request) {
                 ...baseReq,
                 origin: stop.origin,
                 destination: stop.destination,
+                originPoint: stop.originPoint,
+                destinationPoint: stop.destinationPoint,
                 travelDate: stop.travelDate,
                 departureTime: stop.departureTime,
               },
               partnerFeed
-            ).slice(0, 3).map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) })),
+            ).slice(0, 3).map(withQuotes),
           }))
         : [];
 
     // Destination Weather Advisory
-    const { hub: destHub } = resolveHub(d.destination);
+    // Weather receives only a city hub, not a private address or exact doorstep coordinates.
+    const destHub = d.destinationPoint
+      ? findNearestHubByCoords(d.destinationPoint.lat, d.destinationPoint.lng) : resolveHub(d.destination).hub;
     const weather = await fetchDestinationWeather(destHub.city, destHub.lat, destHub.lng);
 
     return NextResponse.json({

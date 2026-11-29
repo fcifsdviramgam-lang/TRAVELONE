@@ -1,0 +1,87 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { RideProviderHandoff } from "./RideProviderHandoff";
+import { availabilityText, type LegStatus } from "@/lib/booking/availability-display";
+import { TRANSPORT_MODES, type CompleteJourneyOption, type TransportMode } from "@/lib/providers/types";
+import { formatProposedPickupIST, rideProvidersFor } from "@/lib/providers/ride-handoff";
+
+const bookingSearch: Partial<Record<TransportMode, { label: string; href: string }>> = {
+  flight: { label: "Search current flights", href: "https://www.google.com/travel/flights" },
+  train: { label: "Check trains on IRCTC", href: "https://www.irctc.co.in/nget/train-search" },
+  private_bus: { label: "Check buses on redBus", href: "https://www.redbus.in/" },
+  intercity_bus: { label: "Check buses on redBus", href: "https://www.redbus.in/" },
+};
+type Check = { status: LegStatus; order: number };
+
+export default function JourneyAvailability({ journey, onClose }: {
+  journey: CompleteJourneyOption; onClose: () => void;
+}) {
+  const [results, setResults] = useState<Check[] | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    setResults(null); setError("");
+    fetch("/api/journeys/availability", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: abort.signal,
+      body: JSON.stringify({ token: journey.availabilityToken, passengers: journey.availabilityPassengers, legs: journey.segments }),
+    }).then(async res => {
+      const data = await res.json();
+      if (abort.signal.aborted) return;
+      if (res.ok) setResults(data.legs);
+      else setError(data.error || "Could not check this journey. No bookings have been made.");
+    }).catch(() => {
+      if (!abort.signal.aborted) setError("Could not connect. No bookings have been made.");
+    });
+    return () => abort.abort();
+  }, [journey, attempt]);
+
+  return (
+    <section className="cos-card p-5 border-2 border-blue-600 space-y-3" aria-labelledby="journey-availability-heading">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="journey-availability-heading" className="font-bold" tabIndex={-1}>Journey availability</h2>
+        <button type="button" className="text-xs underline" onClick={onClose}>Close</button>
+      </div>
+      <p className="text-xs"><strong>{journey.category}:</strong> {journey.originLabel} → {journey.destinationLabel}</p>
+      <p className="text-xs text-slate-600 dark:text-slate-300">
+        Nothing has been booked or paid for. Check each leg with its provider before paying for any part of the trip.
+      </p>
+      {!results && <p role={error ? "alert" : "status"} className="text-sm">{error || "Checking each leg…"}</p>}
+      {error && <button className="text-xs underline" type="button" onClick={() => retry(attempt + 1)}>Try again</button>}
+      {results && (
+        <>
+          <p role="status" className="text-sm font-semibold">
+            {results.every(r => r.status === "no_reservation")
+              ? "No reservations are required for these legs."
+              : results.some(r => ["sold_out", "unavailable", "departed"].includes(r.status))
+                ? "At least one leg can’t be booked as planned. Compare another journey."
+                : "This journey is not fully verified. See the next step for each leg."}
+          </p>
+          <ol className="space-y-2">
+            {journey.segments.map(leg => {
+              const status = results.find(r => r.order === leg.segmentOrder)?.status || "check_failed";
+              const external = status === "external_check" ? bookingSearch[leg.mode] : undefined;
+              return <li key={leg.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                <p className="font-semibold">{leg.segmentOrder}. {TRANSPORT_MODES[leg.mode].shortLabel}: {leg.fromName} → {leg.toName}</p>
+                <p className="text-slate-600 dark:text-slate-300">Suggested departure: {formatProposedPickupIST(leg.scheduledDepartAt)}</p>
+                <p className="font-semibold">{availabilityText[status]}</p>
+                {status === "external_check" && <RideProviderHandoff {...leg} />}
+                {external && <a className="inline-block text-blue-700 dark:text-blue-300 underline"
+                  target="_blank" rel="noopener noreferrer" href={external.href}>{external.label}</a>}
+                {status === "external_check" && !external && !rideProvidersFor(leg.mode).length &&
+                  <p>Use the operator’s website or ticket counter to verify the route, timetable and fare.</p>}
+                {status === "route_inventory_only" && <p>Contact {leg.providerName} for exact boarding, departure and payment details.</p>}
+              </li>;
+            })}
+          </ol>
+          <div className="flex gap-3 text-xs">
+            <button type="button" className="underline" onClick={() => retry(attempt + 1)}>Check again</button>
+            <button type="button" className="underline" onClick={onClose}>Choose another journey</button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

@@ -9,6 +9,7 @@ import {
 } from "@/lib/providers/types";
 import {
   findNearestAirportHub,
+  findNearestHubByCoords,
   haversineKm,
   resolveHub,
   type CityHub,
@@ -261,17 +262,23 @@ export function planMultimodalJourneys(
   const pax = Math.max(1, adults + rawChildren + rawSeniors);
   const effectivePax = adults + rawSeniors * 0.85 + rawChildren * 0.5;
 
-  const { hub: oHub } = resolveHub(req.origin);
-  const { hub: dHub, wantsAirport: destIsAirport } = resolveHub(req.destination);
-  const crowKm = Math.max(8, haversineKm(oHub.lat, oHub.lng, dHub.lat, dHub.lng));
+  const { hub: originHub } = resolveHub(req.origin);
+  const { hub: destinationHub, wantsAirport } = resolveHub(req.destination);
+  const oHub = req.originPoint ? findNearestHubByCoords(req.originPoint.lat, req.originPoint.lng) : originHub;
+  const dHub = req.destinationPoint ? findNearestHubByCoords(req.destinationPoint.lat, req.destinationPoint.lng) : destinationHub;
+  const destIsAirport = wantsAirport && !req.destinationPoint;
+  const crowKm = Math.max(req.originPoint || req.destinationPoint ? 0.2 : 8, haversineKm(
+    req.originPoint?.lat ?? oHub.lat, req.originPoint?.lng ?? oHub.lng,
+    req.destinationPoint?.lat ?? dHub.lat, req.destinationPoint?.lng ?? dHub.lng,
+  ));
   const roadKm = Math.round(crowKm * 1.18 * 10) / 10;
   const startIso = makeStartIso(req.travelDate, req.departureTime);
 
-  // Local origin/destination offset (simulating exact doorstep ~4.2 km from hub center)
-  const oDoorLat = oHub.lat - 0.025;
-  const oDoorLng = oHub.lng - 0.02;
-  const dDoorLat = destIsAirport && dHub.airportLat ? dHub.airportLat : dHub.lat + 0.024;
-  const dDoorLng = destIsAirport && dHub.airportLng ? dHub.airportLng : dHub.lng + 0.018;
+  // A chosen point is exact; unpinned city searches still use estimated endpoints.
+  const oDoorLat = req.originPoint?.lat ?? (oHub.lat - 0.025);
+  const oDoorLng = req.originPoint?.lng ?? (oHub.lng - 0.02);
+  const dDoorLat = req.destinationPoint?.lat ?? (destIsAirport && dHub.airportLat ? dHub.airportLat : dHub.lat + 0.024);
+  const dDoorLng = req.destinationPoint?.lng ?? (destIsAirport && dHub.airportLng ? dHub.airportLng : dHub.lng + 0.018);
   const firstMileKm = Math.max(2.5, haversineKm(oDoorLat, oDoorLng, oHub.railLat, oHub.railLng));
   const lastMileKm = destIsAirport
     ? 0.4
@@ -847,9 +854,42 @@ export function planMultimodalJourneys(
     ) as TransportMode;
 
     const pStart = makeStartIso(req.travelDate, pr.departureTime || req.departureTime);
+    const partnerSegments: JourneySegment[] = [];
+    const connector = (first: boolean, departIso: string) => {
+      const hub = first ? oHub : dHub;
+      const door = first ? req.originPoint! : req.destinationPoint!;
+      const km = Math.max(0.2, haversineKm(door.lat, door.lng, hub.lat, hub.lng) * 1.25);
+      return buildSegment({
+        id: `partner-${pr.id}-${first ? "pickup" : "dropoff"}`,
+        order: first ? 1 : partnerSegments.length + 1,
+        role: first ? "first_mile" : "last_mile",
+        mode: "cab", providerName: "Local cab (estimated; confirm operator stop)",
+        isAc: true, refundable: false, dataSource: "demo_adapter",
+        fromName: first ? req.origin : pr.destCity,
+        toName: first ? pr.originCity : req.destination,
+        fromLat: first ? door.lat : hub.lat, fromLng: first ? door.lng : hub.lng,
+        toLat: first ? hub.lat : door.lat, toLng: first ? hub.lng : door.lng,
+        distanceKm: km, durationMin: Math.max(10, Math.round(km * 3)),
+        transferBufferMin: first ? 20 : 0,
+        departIso, fareInr: Math.round(Math.max(150, km * 24) * Math.max(1, Math.ceil(pax / 4))),
+        cancellationPolicy: "Check with the ride provider.",
+      });
+    };
+    if (req.originPoint) {
+      const sample = connector(true, pStart);
+      let pickup = connector(true, addMinutes(pStart, -(sample.durationMin + 20)));
+      // A traffic bucket change can make the connector take longer at its actual departure time.
+      for (let tries = 0; tries < 4 && Date.parse(pickup.scheduledArriveAt) + 20 * 60_000 > Date.parse(pStart); tries++) {
+        pickup = connector(true, addMinutes(pickup.scheduledDepartAt, -(pickup.durationMin + 20)));
+      }
+      if (Date.parse(pickup.scheduledArriveAt) + 20 * 60_000 > Date.parse(pStart) ||
+          Date.parse(pickup.scheduledDepartAt) < Date.parse(startIso)) continue;
+      partnerSegments.push(pickup);
+    } else if (Date.parse(pStart) < Date.parse(startIso)) continue;
+
     const seg = buildSegment({
       id: `partner-${pr.id}`,
-      order: 1,
+      order: partnerSegments.length + 1,
       role: "main",
       mode: pMode,
       providerName: `${pr.businessName} (Verified Partner)`,
@@ -873,6 +913,9 @@ export function planMultimodalJourneys(
         : "Non-refundable partner fare.",
     });
 
+    partnerSegments.push(seg);
+    if (req.destinationPoint) partnerSegments.push(connector(false, addMinutes(seg.scheduledArriveAt, 15)));
+
     candidates.push(
       assembleJourney({
         id: `j-partner-${pr.id}`,
@@ -880,11 +923,11 @@ export function planMultimodalJourneys(
         isSponsored: pr.isSponsored,
         originLabel: req.origin,
         destinationLabel: req.destination,
-        segments: [seg],
+        segments: partnerSegments,
         luggage: req.luggage,
-        explanation: `Direct verified TravelOne Partner service operated by ${pr.businessName}${
+        explanation: `TravelOne Partner route operated by ${pr.businessName}${
           pr.isSponsored ? " (Sponsored Listing — ranked transparently alongside organic options)." : "."
-        }`,
+        }${partnerSegments.length > 1 ? " Local cab connections use estimated city stops. Ask the operator for the exact meeting points." : ""}`,
       })
     );
   }
