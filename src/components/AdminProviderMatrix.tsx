@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, RefreshCw, ShieldCheck } from "lucide-react";
 
@@ -79,6 +80,9 @@ export function AdminProviderMatrix() {
             Enable or disable providers and inspect live credentials, booking modes, and API capabilities.
           </p>
         </div>
+        <Link href="/admin/flight-pilot" className="rounded-lg border px-3 py-1.5 text-xs font-medium">
+          Test Duffel flight search
+        </Link>
         <button
           onClick={load}
           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
