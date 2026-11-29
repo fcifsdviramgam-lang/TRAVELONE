@@ -22,6 +22,7 @@ const searchSchema = z.object({
   originPoint: doorPointSchema.optional(),
   destinationPoint: doorPointSchema.optional(),
   requireKnownLocations: z.boolean().optional(),
+  strictFilters: z.boolean().optional(),
   tripType: z.enum(["one_way", "round_trip", "multi_city"]).default("one_way"),
   travelDate: dateString,
   departureTime: timeString.default("07:00"),
