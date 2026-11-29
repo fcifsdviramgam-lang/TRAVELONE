@@ -20,6 +20,7 @@ model User {
   preferredLang      String               @default("en")       // en, hi, gu
   seatPreference     String?
   mealPreference     String?
+  consentJson        Json                 @default("{}")
   twoFactorEnabled   Boolean              @default(false)
   twoFactorSecretEnc String?
   resetTokenHash     String?
@@ -227,6 +228,7 @@ model Booking {
   idempotencyKey     String?              @unique
   tripRequestId      String?
   lifecycleState     String               @default("BOOKING_CONFIRMED")
+  reminderSentForDate String?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
 
@@ -709,6 +711,8 @@ model UserApproval {
   itineraryVersion Int         @default(1)
   itineraryHash    String
   approvedAmountInr Decimal    @db.Decimal(12, 2)
+  discountInr       Decimal    @default(0) @db.Decimal(12, 2)
+  promoCode         String?
   termsAccepted    Boolean     @default(true)
   termsVersion     String      @default("2026.1")
   passengersJson   Json        @default("[]")
@@ -818,4 +822,15 @@ model RefundRecord {
 
   @@index([bookingId])
   @@index([userId, status])
+}
+
+model WebhookEvent {
+  id         String   @id @default(uuid())
+  eventId    String   @unique
+  gateway    String   // razorpay | stripe | cashfree
+  eventType  String
+  orderId    String?
+  receivedAt DateTime @default(now())
+
+  @@index([gateway, receivedAt])
 }
