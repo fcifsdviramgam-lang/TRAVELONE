@@ -1,13 +1,39 @@
 import type { Metadata } from "next";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { UiFeedbackProvider } from "@/components/UiFeedback";
 
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "TravelOne — One Platform. Every Transport. Door to Door.",
+  title: {
+    default: "TravelOne — One Platform. Every Transport. Door to Door.",
+    template: "%s | TravelOne",
+  },
   description:
     "AI-powered multimodal door-to-door transportation platform connecting flights, trains, buses, metros, autos, cabs, and bike taxis.",
   manifest: "/manifest.json",
+  openGraph: {
+    title: "TravelOne — One Platform. Every Transport. Door to Door.",
+    description:
+      "Search, compare, verify, pay once, and track flights, trains, buses, metros, autos, and cabs door to door.",
+    type: "website",
+    siteName: "TravelOne",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "TravelOne — One Platform. Every Transport. Door to Door.",
+    description:
+      "Door-to-door AI multimodal trip planner, verified booking orchestrator, and live tracker.",
+  },
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var d=document.documentElement;var t=localStorage.getItem("t1_theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches)){d.classList.add("dark");}var p=localStorage.getItem("t1_cos_palette");if(p&&["azure","emerald","coral","violet"].indexOf(p)!==-1){d.setAttribute("data-cos-palette",p);}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -15,8 +41,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="min-h-screen">
+    <html lang="en" className={jakarta.variable} data-cos-palette="azure" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen font-sans relative">
+        <div className="cos-aurora-bg no-print" aria-hidden="true" />
         <UiFeedbackProvider>{children}</UiFeedbackProvider>
       </body>
     </html>

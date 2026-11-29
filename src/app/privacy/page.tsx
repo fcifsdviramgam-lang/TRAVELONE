@@ -3,7 +3,7 @@ import Link from "next/link";
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-12 px-4">
-      <div className="max-w-3xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-5">
+      <div className="max-w-3xl mx-auto cos-glass rounded-[28px] shadow-cos-float p-6 sm:p-8 space-y-5">
         <Link href="/" className="text-xs text-blue-600 hover:underline">
           ← Back to Travel One
         </Link>

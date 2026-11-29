@@ -52,7 +52,7 @@ export default function SharedItineraryPage({
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 sm:p-8">
-      <div className="max-w-2xl mx-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
+      <div className="max-w-2xl mx-auto cos-glass rounded-[28px] shadow-cos-float p-6 space-y-5">
         <div className="flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 font-bold">
             <span className="p-1.5 rounded-lg bg-blue-600 text-white">

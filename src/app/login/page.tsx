@@ -163,10 +163,10 @@ function LoginContent() {
   const showTwoFactorPrompt = Boolean(challengeToken || cookieTwoFactor);
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-100 dark:bg-slate-950">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-6 sm:p-8">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="w-full max-w-md cos-glass rounded-[28px] shadow-cos-float p-6 sm:p-8">
         <Link href="/" className="flex items-center gap-3 mb-6">
-          <div className="p-2 rounded-xl bg-blue-600 text-white">
+          <div className="w-10 h-10 rounded-2xl flex items-center justify-center bg-gradient-to-br from-[#1a7aff] to-[#0052cc] text-white shadow-cos-glow">
             <Compass className="w-6 h-6" />
           </div>
           <div>
@@ -204,7 +204,7 @@ function LoginContent() {
             <button
               type="submit"
               disabled={loading || totpCode.length !== 6}
-              className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm disabled:opacity-50"
+              className="cos-btn-primary w-full py-3 text-sm"
             >
               {loading ? "Verifying..." : "Verify & Sign In"}
             </button>
@@ -223,7 +223,7 @@ function LoginContent() {
           </form>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 mb-6 text-xs font-medium">
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-slate-200/75 dark:bg-slate-800/80 mb-6 text-xs font-semibold">
               {[
                 { id: "login", label: "Email" },
                 { id: "otp", label: "Mobile OTP" },
@@ -236,7 +236,7 @@ function LoginContent() {
                     setMode(t.id as "login" | "otp" | "register");
                     setError("");
                   }}
-                  className={`py-2 rounded-md ${
+                  className={`py-2 rounded-full transition-all ${
                     mode === t.id
                       ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm"
                       : "text-slate-600 dark:text-slate-400"
@@ -257,7 +257,7 @@ function LoginContent() {
               <div className="mb-5">
                 <a
                   href="/api/auth/google"
-                  className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-medium"
+                  className="cos-btn-secondary w-full py-2.5 px-4 text-sm"
                 >
                   <span>Continue with Google</span>
                 </a>
@@ -287,13 +287,13 @@ function LoginContent() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="+91 9876543210"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                      className="cos-input w-full px-4 py-2.5 text-sm"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm disabled:opacity-50"
+                    className="cos-btn-primary w-full py-3 text-sm"
                   >
                     {loading ? "Sending OTP..." : "Send 6-Digit OTP"}
                   </button>
@@ -321,7 +321,7 @@ function LoginContent() {
                   <button
                     type="submit"
                     disabled={loading || otpCode.length !== 6}
-                    className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm disabled:opacity-50"
+                    className="cos-btn-primary w-full py-3 text-sm"
                   >
                     {loading ? "Verifying..." : "Verify OTP & Sign In"}
                   </button>
@@ -349,7 +349,7 @@ function LoginContent() {
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="Enter your full name"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                        className="cos-input w-full px-4 py-2.5 text-sm"
                       />
                     </div>
                     <div>
@@ -359,7 +359,7 @@ function LoginContent() {
                         value={department}
                         onChange={(e) => setDepartment(e.target.value)}
                         placeholder="Operations / Personal"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                        className="cos-input w-full px-4 py-2.5 text-sm"
                       />
                     </div>
                   </>
@@ -373,7 +373,7 @@ function LoginContent() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@example.com"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                    className="cos-input w-full px-4 py-2.5 text-sm"
                   />
                 </div>
 
@@ -393,14 +393,14 @@ function LoginContent() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={mode === "register" ? "Minimum 8 characters" : "Enter password"}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                    className="cos-input w-full px-4 py-2.5 text-sm"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm disabled:opacity-50"
+                  className="cos-btn-primary w-full py-3 text-sm"
                 >
                   {loading ? "Please wait..." : mode === "login" ? "Sign In" : "Create Account"}
                 </button>

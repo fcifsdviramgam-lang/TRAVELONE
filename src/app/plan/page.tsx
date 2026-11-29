@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useUiFeedback } from "@/components/UiFeedback";
 import JourneyMap from "@/components/JourneyMap";
+import FluidCloudPill from "@/components/FluidCloudPill";
 import LocationAutocompleteInput from "@/components/LocationAutocompleteInput";
 import {
   TRANSPORT_MODES,
@@ -132,12 +133,14 @@ function PlannerInner() {
   const [loading, setLoading] = useState(false);
 
   // User Saved Addresses & Saved Passengers (auto-loaded when signed in)
+  const replaceBookingCode = searchParams.get("replaceBooking") || "";
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddr[]>([]);
   const [savedPassengers, setSavedPassengers] = useState<SavedPax[]>([]);
 
   // Unified Booking Checkout Modal
   const [bookingJourney, setBookingJourney] = useState<CompleteJourneyOption | null>(null);
-  const [paxName, setPaxName] = useState("");
+  const [checkoutPassengers, setCheckoutPassengers] = useState<{ fullName: string; ageCategory: "adult" | "child" | "senior" | "infant" }[]>([{ fullName: "", ageCategory: "adult" }]);
   const [promoCode, setPromoCode] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "netbanking" | "wallet">("upi");
   const [simulateFailure, setSimulateFailure] = useState(false);
@@ -155,7 +158,9 @@ function PlannerInner() {
         const parsed = JSON.parse(savedDraft);
         if (parsed?.journey) {
           setBookingJourney(parsed.journey);
-          if (parsed.paxName) setPaxName(parsed.paxName);
+          if (Array.isArray(parsed.passengers) && parsed.passengers.length > 0) {
+            setCheckoutPassengers(parsed.passengers);
+          }
           if (parsed.promoCode) setPromoCode(parsed.promoCode);
           setCheckoutIdempotencyKey(
             typeof crypto !== "undefined" && crypto.randomUUID
@@ -187,6 +192,20 @@ function PlannerInner() {
   };
 
   const openCheckoutModal = (journey: CompleteJourneyOption) => {
+    const slots: { fullName: string; ageCategory: "adult" | "child" | "senior" | "infant" }[] = [];
+    for (let i = 0; i < adults; i++) slots.push({ fullName: "", ageCategory: "adult" });
+    for (let i = 0; i < seniors; i++) slots.push({ fullName: "", ageCategory: "senior" });
+    for (let i = 0; i < children; i++) slots.push({ fullName: "", ageCategory: "child" });
+    if (slots.length === 0) slots.push({ fullName: "", ageCategory: "adult" });
+
+    // Pre-fill from saved passengers where available
+    slots.forEach((slot, idx) => {
+      if (savedPassengers[idx]?.fullName) {
+        slot.fullName = savedPassengers[idx].fullName;
+      }
+    });
+
+    setCheckoutPassengers(slots);
     setBookingJourney(journey);
     setBookingError("");
     setCheckoutIdempotencyKey(
@@ -199,11 +218,14 @@ function PlannerInner() {
   useEffect(() => {
     Promise.all([fetch("/api/profile/addresses"), fetch("/api/profile/passengers")])
       .then(async ([aRes, pRes]) => {
-        if (aRes.ok) setSavedAddresses((await aRes.json()).addresses || []);
+        if (aRes.ok) {
+          setIsAuthenticated(true);
+          setSavedAddresses((await aRes.json()).addresses || []);
+        }
         if (pRes.ok) {
+          setIsAuthenticated(true);
           const pax = (await pRes.json()).passengers || [];
           setSavedPassengers(pax);
-          if (pax[0]?.fullName) setPaxName(pax[0].fullName);
         }
       })
       .catch(() => {});
@@ -298,15 +320,14 @@ function PlannerInner() {
           paymentMethod,
           promoCode: promoCode.trim() || undefined,
           idempotencyKey: checkoutIdempotencyKey || undefined,
+          quoteToken: bookingJourney.quoteToken || undefined,
           simulateFailSegmentOrder: simulateFailure
             ? bookingJourney.segments[bookingJourney.segments.length - 1]?.segmentOrder
             : undefined,
-          passengers: [
-            {
-              fullName: paxName.trim() || "Primary Traveler",
-              ageCategory: seniors > 0 ? "senior" : "adult",
-            },
-          ],
+          passengers: checkoutPassengers.map((p, idx) => ({
+            fullName: p.fullName.trim() || `Traveler ${idx + 1}`,
+            ageCategory: p.ageCategory,
+          })),
           segments: bookingJourney.segments,
         }),
       });
@@ -315,7 +336,7 @@ function PlannerInner() {
         try {
           sessionStorage.setItem(
             "t1_pending_checkout",
-            JSON.stringify({ journey: bookingJourney, paxName, promoCode })
+            JSON.stringify({ journey: bookingJourney, passengers: checkoutPassengers, promoCode })
           );
         } catch {
           // Ignore storage quota errors
@@ -338,20 +359,27 @@ function PlannerInner() {
   const comparedJourneys = activeList.filter((j) => compareIds.includes(j.id));
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <header className="h-14 px-4 sm:px-6 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 z-30">
-        <Link href="/" className="flex items-center gap-2 font-bold">
-          <span className="p-1 rounded-lg bg-blue-600 text-white">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100">
+      <header className="sticky top-0 z-30 px-4 sm:px-6 pt-3">
+        <div className="max-w-7xl mx-auto cos-glass rounded-full h-14 px-4 flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2 font-extrabold">
+          <span
+            className="w-8 h-8 rounded-2xl flex items-center justify-center text-white shadow-cos-glow"
+            style={{ background: "linear-gradient(145deg, #1a7aff 0%, #0052cc 100%)" }}
+          >
             <Compass className="w-4 h-4" />
           </span>
           <span>TravelOne</span>
         </Link>
+        <div className="hidden lg:flex">
+          <FluidCloudPill authenticated={isAuthenticated} />
+        </div>
         <div className="flex items-center gap-3 text-xs font-medium">
           <select
             value={currency}
             onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
             aria-label="Currency"
-            className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            className="px-3 py-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-xs font-semibold border-0"
           >
             <option value="INR">INR (₹)</option>
             <option value="USD">USD ($)</option>
@@ -362,7 +390,7 @@ function PlannerInner() {
             type="button"
             onClick={toggleTheme}
             aria-label="Toggle dark mode"
-            className="p-1.5 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="p-2 rounded-full bg-slate-200/70 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700"
           >
             {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
@@ -372,25 +400,35 @@ function PlannerInner() {
           {compareIds.length >= 2 && (
             <button
               onClick={() => setShowCompare(true)}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold"
+              className="cos-btn-primary px-3.5 py-1.5 text-xs"
             >
               <Scale className="w-3.5 h-3.5" /> Compare ({compareIds.length}/4)
             </button>
           )}
         </div>
+        </div>
       </header>
 
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+        {replaceBookingCode && (
+          <div className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
+            <span>
+              <strong>Disruption Recovery Mode:</strong> Selecting a replacement connection for delayed booking <strong>{replaceBookingCode}</strong>. Confirming a replacement requires your explicit approval at checkout.
+            </span>
+            <Link href="/live" className="underline font-bold shrink-0">Back to Live</Link>
+          </div>
+        )}
+
         {/* Search & Filters Card */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             runSearch();
           }}
-          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
+          className="cos-glass rounded-[26px] p-5 space-y-3.5 shadow-cos-soft"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-lg bg-slate-100 dark:bg-slate-800 p-1 text-xs font-medium">
+            <div className="cos-segment text-xs font-semibold">
               {[
                 { id: "one_way", label: "One-Way" },
                 { id: "round_trip", label: "Round-Trip" },
@@ -400,7 +438,7 @@ function PlannerInner() {
                   key={t.id}
                   type="button"
                   onClick={() => setTripType(t.id as "one_way" | "round_trip" | "multi_city")}
-                  className={`px-3 py-1 rounded-md ${
+                  className={`px-3.5 py-1.5 rounded-full transition-all ${
                     tripType === t.id
                       ? "bg-white dark:bg-slate-900 text-blue-600 shadow-sm"
                       : "text-slate-600 dark:text-slate-400"
@@ -436,7 +474,7 @@ function PlannerInner() {
                   required
                   value={origin}
                   onChange={setOrigin}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  className="w-full px-3 py-2 cos-input text-xs"
                 />
                 <button
                   type="button"
@@ -454,7 +492,7 @@ function PlannerInner() {
                 required
                 value={destination}
                 onChange={setDestination}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                className="w-full px-3 py-2 cos-input text-xs"
               />
             </div>
             <div className="md:col-span-2">
@@ -466,21 +504,21 @@ function PlannerInner() {
                   type="date"
                   value={travelDate}
                   onChange={(e) => setTravelDate(e.target.value)}
-                  className="w-1/2 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  className="w-1/2 px-2 py-2 cos-input text-xs"
                 />
                 {tripType === "round_trip" ? (
                   <input
                     type="date"
                     value={returnDate}
                     onChange={(e) => setReturnDate(e.target.value)}
-                    className="w-1/2 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="w-1/2 px-2 py-2 cos-input text-xs"
                   />
                 ) : (
                   <input
                     type="time"
                     value={departureTime}
                     onChange={(e) => setDepartureTime(e.target.value)}
-                    className="w-1/2 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="w-1/2 px-2 py-2 cos-input text-xs"
                   />
                 )}
               </div>
@@ -491,7 +529,7 @@ function PlannerInner() {
                 <select
                   value={filterMode}
                   onChange={(e) => setFilterMode(e.target.value)}
-                  className="w-1/2 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  className="w-1/2 px-2 py-2 cos-input text-xs"
                 >
                   <option value="">All Modes</option>
                   {Object.values(TRANSPORT_MODES).map((m) => (
@@ -503,7 +541,7 @@ function PlannerInner() {
                 <select
                   value={maxTransfers}
                   onChange={(e) => setMaxTransfers(e.target.value)}
-                  className="w-1/2 px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  className="w-1/2 px-2 py-2 cos-input text-xs"
                 >
                   <option value="">Any Xfer</option>
                   <option value="0">0 Xfer</option>
@@ -516,7 +554,7 @@ function PlannerInner() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                className="cos-btn-primary w-full py-2.5 px-4 text-xs"
               >
                 <Search className="w-3.5 h-3.5" /> {loading ? "Routing..." : "Search Routes"}
               </button>
@@ -537,7 +575,7 @@ function PlannerInner() {
                           prev.map((s, i) => (i === idx ? { ...s, origin: val } : s))
                         )
                       }
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                   </div>
                   <div className="sm:col-span-4">
@@ -548,7 +586,7 @@ function PlannerInner() {
                           prev.map((s, i) => (i === idx ? { ...s, destination: val } : s))
                         )
                       }
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                   </div>
                   <input
@@ -559,7 +597,7 @@ function PlannerInner() {
                         prev.map((s, i) => (i === idx ? { ...s, travelDate: e.target.value } : s))
                       )
                     }
-                    className="sm:col-span-2 px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="sm:col-span-2 px-2 py-1.5 cos-input text-xs"
                   />
                   <button
                     type="button"
@@ -720,8 +758,16 @@ function PlannerInner() {
               return (
                 <div
                   key={j.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedId(j.id)}
-                  className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 cursor-pointer transition-colors space-y-3 ${
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId(j.id);
+                    }
+                  }}
+                  className={`cos-card p-5 border-2 cursor-pointer space-y-3 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066FF] ${
                     isSelected
                       ? "border-blue-600"
                       : "border-slate-200 dark:border-slate-800 hover:border-blue-300"
@@ -729,7 +775,7 @@ function PlannerInner() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[11px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#0066FF] text-white text-[11px] font-bold">
                         {j.category}
                       </span>
                       {j.isSponsored && (
@@ -806,7 +852,7 @@ function PlannerInner() {
                         e.stopPropagation();
                         openCheckoutModal(j);
                       }}
-                      className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                      className="cos-btn-primary px-4 py-2 text-xs"
                     >
                       Book Journey
                     </button>
@@ -843,7 +889,7 @@ function PlannerInner() {
                           <button
                             type="button"
                             onClick={() => openCheckoutModal(opt)}
-                            className="mt-1 px-2.5 py-1 rounded bg-blue-600 text-white text-[11px] font-medium"
+                            className="mt-1 px-2.5 py-1 rounded cos-btn-primary text-[11px]"
                           >
                             Book Leg
                           </button>
@@ -869,7 +915,7 @@ function PlannerInner() {
               />
 
               {selectedJourney && (
-                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="cos-card p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-bold text-sm">Segment-by-Segment Itinerary</h3>
                     <span className="text-xs font-semibold text-blue-600">
@@ -921,11 +967,11 @@ function PlannerInner() {
           role="dialog"
           aria-modal="true"
           aria-label="Side-by-Side Journey Comparison"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowCompare(false)}
         >
           <div
-            className="w-full max-w-5xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 overflow-x-auto space-y-4"
+            className="w-full max-w-5xl rounded-[28px] cos-glass shadow-cos-float p-6 overflow-x-auto space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -984,13 +1030,13 @@ function PlannerInner() {
           role="dialog"
           aria-modal="true"
           aria-label="Review and Confirm Unified Booking"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setBookingJourney(null)}
         >
           <form
             onSubmit={submitUnifiedBooking}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-[28px] cos-glass shadow-cos-float p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h2 className="font-bold text-base">Review &amp; Confirm Unified Booking</h2>
@@ -1011,29 +1057,52 @@ function PlannerInner() {
             <div className="space-y-3 text-xs">
               {savedPassengers.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 items-center">
-                  <span className="text-slate-500">Saved Passengers:</span>
+                  <span className="text-slate-500">Quick-Fill Saved:</span>
                   {savedPassengers.map((p) => (
                     <button
                       key={p.id}
                       type="button"
-                      onClick={() => setPaxName(p.fullName)}
-                      className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium"
+                      onClick={() =>
+                        setCheckoutPassengers((prev) => {
+                          const idx = prev.findIndex((s) => !s.fullName.trim());
+                          const targetIdx = idx === -1 ? 0 : idx;
+                          return prev.map((s, i) =>
+                            i === targetIdx ? { ...s, fullName: p.fullName } : s
+                          );
+                        })
+                      }
+                      className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-[#0066FF] dark:text-sky-300 font-semibold"
                     >
-                      {p.fullName}
+                      + {p.fullName}
                     </button>
                   ))}
                 </div>
               )}
 
-              <div>
-                <label className="block font-medium mb-1">Lead Passenger Full Name *</label>
-                <input
-                  required
-                  value={paxName}
-                  onChange={(e) => setPaxName(e.target.value)}
-                  placeholder="As printed on Government ID"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
-                />
+              <div className="space-y-2">
+                <label className="block font-semibold">
+                  Passengers ({checkoutPassengers.length}) *
+                </label>
+                {checkoutPassengers.map((pax, idx) => (
+                  <div key={idx} className="flex gap-2">
+                    <input
+                      required
+                      value={pax.fullName}
+                      onChange={(e) =>
+                        setCheckoutPassengers((prev) =>
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, fullName: e.target.value } : item
+                          )
+                        )
+                      }
+                      placeholder={`Passenger ${idx + 1} Full Name (as on Gov ID)`}
+                      className="cos-input flex-1 px-3.5 py-2 text-sm"
+                    />
+                    <span className="px-3 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold uppercase self-center">
+                      {pax.ageCategory}
+                    </span>
+                  </div>
+                ))}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1044,7 +1113,7 @@ function PlannerInner() {
                     onChange={(e) =>
                       setPaymentMethod(e.target.value as "upi" | "card" | "netbanking" | "wallet")
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="w-full px-3 py-2 cos-input text-xs"
                   >
                     <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
                     <option value="card">Credit / Debit Card</option>
@@ -1058,7 +1127,7 @@ function PlannerInner() {
                     value={promoCode}
                     onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
                     placeholder="WELCOME10"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs uppercase"
+                    className="w-full px-3 py-2 cos-input text-xs uppercase"
                   />
                 </div>
               </div>
@@ -1107,7 +1176,7 @@ function PlannerInner() {
             <button
               type="submit"
               disabled={bookingSubmitting}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+              className="cos-btn-primary w-full py-3 text-sm"
             >
               <CheckCircle2 className="w-4 h-4" />
               {bookingSubmitting ? "Orchestrating Booking..." : "Approve & Pay Securely"}

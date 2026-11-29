@@ -90,7 +90,7 @@ function ResetForm() {
       <button
         type="submit"
         disabled={loading}
-        className="w-full py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm disabled:opacity-50"
+        className="w-full py-2.5 cos-btn-primary font-medium text-sm disabled:opacity-50"
       >
         {loading ? "Updating..." : "Update Password"}
       </button>
@@ -101,7 +101,7 @@ function ResetForm() {
 export default function ResetPasswordPage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-slate-100 dark:bg-slate-950">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 space-y-5">
+      <div className="w-full max-w-md cos-glass rounded-[28px] shadow-cos-float p-6 sm:p-8 space-y-5">
         <div className="flex items-center gap-3">
           <div className="p-2 rounded-xl bg-blue-600 text-white">
             <KeyRound className="w-5 h-5" />
