@@ -27,3 +27,12 @@ rate-limited and best-effort. For a private address, look up a nearby public
 landmark, then move and label the pin. [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/)
 receive the map area but no address text. Before sustained high-volume use,
 move both services to capacity-appropriate providers.
+
+**Pickup and drop-off providers:** Review a journey to see Uber, Ola, and Rapido
+options directly under eligible pickup and final drop-off legs. The same
+options are available for direct rides and unfinished saved ride legs.
+Copy individual details or the whole leg before opening a provider. The links
+do not pass addresses, pin coordinates, booking references, or scheduled
+times. The traveler picks one provider and checks city coverage, ride type,
+fare and scheduling in that provider. Uber Reserve and Ola Outstation are
+separate resources, and Rapido advance scheduling is not verified by TravelOne.
