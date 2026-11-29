@@ -23,6 +23,7 @@ import { useUiFeedback } from "@/components/UiFeedback";
 import JourneyMap from "@/components/JourneyMap";
 import FluidCloudPill from "@/components/FluidCloudPill";
 import PlannerPlaceInput from "@/components/PlannerPlaceInput";
+import PlannerRecommendation from "@/components/PlannerRecommendation";
 import JourneyAvailability from "@/components/JourneyAvailability";
 import { doorPointSchema, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
 import {
@@ -55,6 +56,7 @@ interface MultiCityLegResult {
   destination: string;
   travelDate: string;
   options: CompleteJourneyOption[];
+  recommendationToken?: string | null;
 }
 
 function formatMins(totalMin: number): string {
@@ -114,6 +116,8 @@ function PlannerInner() {
   const [filterMode, setFilterMode] = useState<string>(searchParams.get("preferredMode") || "");
 
   const [journeys, setJourneys] = useState<CompleteJourneyOption[]>([]);
+  const [recommendationToken, setRecommendationToken] = useState<string | null>(null);
+  const [returnRecommendationToken, setReturnRecommendationToken] = useState<string | null>(null);
   const [returnJourneys, setReturnJourneys] = useState<CompleteJourneyOption[]>([]);
   const [multiCityLegs, setMultiCityLegs] = useState<MultiCityLegResult[]>([]);
   const [weather, setWeather] = useState<WeatherAdvisory | null>(null);
@@ -173,6 +177,7 @@ function PlannerInner() {
     if (loading || !origin.trim() || !destination.trim()) return;
     setLoading(true);
     setReviewJourney(null);
+    setRecommendationToken(null); setReturnRecommendationToken(null);
     setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
     setWeather(null); setDisclaimer(""); setRelaxedNotice(null);
     try {
@@ -204,6 +209,8 @@ function PlannerInner() {
       if (res.ok) {
         const data = await res.json();
         setJourneys(data.journeys || []);
+        setRecommendationToken(data.recommendationToken || null);
+        setReturnRecommendationToken(data.returnRecommendationToken || null);
         setReturnJourneys(data.returnJourneys || []);
         setMultiCityLegs(data.multiCityLegs || []);
         setWeather(data.weather || null);
@@ -247,6 +254,8 @@ function PlannerInner() {
   };
 
   const activeList = activeLegView === "return" && returnJourneys.length ? returnJourneys : journeys;
+  const activeRecommendation = activeLegView === "return" && returnJourneys.length
+    ? returnRecommendationToken : recommendationToken;
   const selectedJourney = activeList.find((j) => j.id === selectedId) || activeList[0] || null;
   const comparedJourneys = activeList.filter((j) => compareIds.includes(j.id));
 
@@ -631,7 +640,12 @@ function PlannerInner() {
           <div className="lg:col-span-7 space-y-4">
             {reviewJourney && <JourneyAvailability key={reviewJourney.availabilityToken}
               journey={reviewJourney} onClose={() => setReviewJourney(null)} />}
-            {activeList.map((j) => {
+            {activeRecommendation && activeList.length > 1 && (
+              <PlannerRecommendation key={`${activeLegView}:${activeRecommendation}`} token={activeRecommendation}
+                options={activeList} currency={currency} relaxed={activeLegView === "outbound" && !!relaxedNotice}
+                onReview={(option) => { setSelectedId(option.id); setReviewJourney(option); }} />
+            )}
+            {activeList.map((j, index) => {
               const isSelected = selectedJourney?.id === j.id;
               const isCompared = compareIds.includes(j.id);
               return (
@@ -655,7 +669,7 @@ function PlannerInner() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#0066FF] text-white text-[11px] font-bold">
-                        {j.category}
+                        Option {index + 1} · {j.category}
                       </span>
                       {j.isSponsored && (
                         <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold">
@@ -753,13 +767,16 @@ function PlannerInner() {
                     <p className="font-bold text-xs text-blue-600">
                       Leg {leg.legIndex}: {leg.origin} → {leg.destination} ({leg.travelDate})
                     </p>
+                    {leg.recommendationToken && leg.options.length > 1 && <PlannerRecommendation
+                      key={leg.recommendationToken} token={leg.recommendationToken} options={leg.options}
+                      currency={currency} onReview={setReviewJourney} />}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      {leg.options.map((opt) => (
+                      {leg.options.map((opt, index) => (
                         <div
                           key={opt.id}
                           className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1"
                         >
-                          <p className="font-bold">{opt.category}</p>
+                          <p className="font-bold">Option {index + 1} · {opt.category}</p>
                           <p className="text-blue-600 font-bold">
                             {formatMoney(opt.totalFareInr, currency)}
                           </p>
