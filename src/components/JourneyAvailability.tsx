@@ -74,7 +74,9 @@ export default function JourneyAvailability({ journey, onClose, backup, onReview
               const external = status === "external_check" ? bookingSearch[leg.mode] : undefined;
               return <li key={leg.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs space-y-1">
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
-                  <p className="font-semibold">{leg.segmentOrder}. {TRANSPORT_MODES[leg.mode].shortLabel}</p>
+                  <p className="font-semibold">{leg.segmentOrder}. {journey.segments.length === 1 ? "Direct ride" :
+                    leg.role === "first_mile" ? "Pickup connection" : leg.role === "last_mile" ? "Final connection" :
+                    "Main leg"} · {TRANSPORT_MODES[leg.mode].shortLabel}</p>
                   <span className="font-semibold rounded bg-slate-100 dark:bg-slate-800 px-1.5">
                     {status === "no_reservation" ? "No booking needed" : "Not booked here"}
                   </span>

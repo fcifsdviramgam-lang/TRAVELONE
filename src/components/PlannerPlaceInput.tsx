@@ -28,7 +28,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
     const known = INDIAN_HUBS.includes(hub);
     const starting = place || point || (known ? { lat: hub.lat, lng: hub.lng } : { lat: 22.8, lng: 73.1 });
     setCenter(starting); setDraft(starting); setZoom(place || point ? 17 : known ? 13 : 7);
-    setPinName(point && !value.startsWith("Map pin (") ? value : "");
+    setPinName(place && !place.areaOnly ? place.label : point && !value.startsWith("Map pin (") ? value : "");
     setTileError(false); setPanel("map");
   }
 
@@ -68,7 +68,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
   }
 
   return (
-    <div className="space-y-1">
+    <div role="group" aria-label={`${name} selection`} className="space-y-1">
       <input required value={value} aria-label={name} maxLength={240}
         placeholder={`${name}: street, city or PIN code`} className="w-full px-3 py-2 cos-input text-xs"
         onChange={(event) => {
@@ -82,7 +82,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
         <button type="button" className="text-blue-600 dark:text-blue-300 underline" onClick={() => showMap()}>
           <MapPin className="inline h-3 w-3 mr-0.5" />Choose on map
         </button>
-        {point && <span className="text-emerald-700 dark:text-emerald-300">Location selected</span>}
+        {point && <span className="text-emerald-700 dark:text-emerald-300">Pin confirmed</span>}
       </div>
       <p className="text-[10px] text-slate-500">Find address sends your search to Photon. For a private home, you can search a nearby landmark and move the pin.</p>
       {panel === "search" && <div className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs">
@@ -90,9 +90,10 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
         <ul className="divide-y divide-slate-200 dark:divide-slate-700">
           {places.map(place => <li key={pinLabel(place)} className="py-1 flex justify-between gap-2">
             <button type="button" className="text-left underline" onClick={() => {
-              onChange(place.label, place); setPanel(null);
-            }}>{place.label}</button>
-            <button type="button" className="shrink-0 underline" onClick={() => showMap(place)}>Adjust pin</button>
+              if (place.areaOnly) showMap(place);
+              else { onChange(place.label, { lat: place.lat, lng: place.lng }); setPanel(null); }
+            }}>{place.label}{place.areaOnly && " (area, place a pin)"}</button>
+            {!place.areaOnly && <button type="button" className="shrink-0 underline" onClick={() => showMap(place)}>Adjust pin</button>}
           </li>)}
         </ul>
         <button type="button" className="underline" onClick={() => {
@@ -100,7 +101,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
         }}>Close</button>
       </div>}
       {panel === "map" && <div className="p-2 space-y-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs">
-        <p>Tap the map or use the arrows to move the pin.</p>
+        <p>Move the pin to the entrance or safe meeting point, then confirm it.</p>
         <div className="relative w-full max-w-[480px] h-48 overflow-hidden rounded-md bg-slate-200 dark:bg-slate-800">
           <button type="button" aria-label={`Select ${name.toLowerCase()} pin; arrow keys to move`}
             className="absolute inset-0 w-full cursor-crosshair"

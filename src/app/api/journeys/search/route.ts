@@ -5,7 +5,7 @@ import { planMultimodalJourneys, planMultimodalJourneysDetailed, type PartnerRou
 import { INDIAN_HUBS, findNearestHubByCoords, resolveHub } from "@/lib/providers/hubs";
 import { fetchDestinationWeather } from "@/lib/weather";
 import { signJourneyQuote } from "@/lib/booking/quote-signature";
-import { doorPointSchema } from "@/lib/routing/door-location";
+import { doorPointSchema, doorSelectionIssue } from "@/lib/routing/door-location";
 import { signRecommendation } from "@/lib/booking/recommendation-token";
 import { signAvailability } from "@/lib/booking/availability";
 import type { CompleteJourneyOption, TransportMode } from "@/lib/providers/types";
@@ -21,6 +21,7 @@ const searchSchema = z.object({
   destination: z.string().min(2).max(240),
   originPoint: doorPointSchema.optional(),
   destinationPoint: doorPointSchema.optional(),
+  requireDoorPoints: z.boolean().optional(),
   requireKnownLocations: z.boolean().optional(),
   strictFilters: z.boolean().optional(),
   tripType: z.enum(["one_way", "round_trip", "multi_city"]).default("one_way"),
@@ -101,6 +102,26 @@ export async function POST(req: Request) {
 
     const d = parsed.data;
     const extras = d.tripType === "multi_city" ? d.extraStops?.slice(0, 3) ?? [] : [];
+    if (d.requireDoorPoints) {
+      for (const [index, leg] of [d, ...extras].entries()) {
+        const issue = doorSelectionIssue(leg.originPoint, leg.destinationPoint);
+        if (issue) return NextResponse.json({ error: index ? `Leg ${index + 1}: ${issue}` : issue }, { status: 422 });
+      }
+      const earliest = Date.parse(`${d.travelDate}T${d.departureTime}:00+05:30`);
+      if (earliest <= Date.now()) {
+        return NextResponse.json({ error: "Choose a future pickup date and time (IST)." }, { status: 422 });
+      }
+      if (d.tripType === "round_trip" &&
+          (!d.returnDate || Date.parse(`${d.returnDate}T${d.returnTime || "17:00"}:00+05:30`) <= earliest)) {
+        return NextResponse.json({ error: "Choose a return pickup after the outbound pickup." }, { status: 422 });
+      }
+      let previous = earliest;
+      for (const stop of extras) {
+        const next = Date.parse(`${stop.travelDate}T${stop.departureTime}:00+05:30`);
+        if (next <= previous) return NextResponse.json({ error: "Choose pickup times in order for each city leg." }, { status: 422 });
+        previous = next;
+      }
+    }
     if (d.requireKnownLocations && [d, ...extras].some(leg =>
       (!leg.originPoint && !INDIAN_HUBS.includes(resolveHub(leg.origin).hub)) ||
       (!leg.destinationPoint && !INDIAN_HUBS.includes(resolveHub(leg.destination).hub))

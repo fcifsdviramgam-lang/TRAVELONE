@@ -28,7 +28,7 @@ import PlannerTripBrief from "@/components/PlannerTripBrief";
 import type { TripBrief } from "@/lib/routing/trip-brief";
 import { backupFor, connectionsFor } from "@/lib/routing/connection-review";
 import JourneyAvailability from "@/components/JourneyAvailability";
-import { doorPointSchema, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
+import { doorPointSchema, doorSelectionIssue, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
 import {
   TRANSPORT_MODES,
   type CompleteJourneyOption,
@@ -86,9 +86,9 @@ function PlannerInner() {
   );
   const [originPoint, setOriginPoint] = useState<DoorPoint | null>(null);
   const [destinationPoint, setDestinationPoint] = useState<DoorPoint | null>(null);
-  const [origin, setOrigin] = useState(searchParams.get("origin") || "Mehsana, Gujarat");
+  const [origin, setOrigin] = useState(searchParams.get("origin") || "");
   const [destination, setDestination] = useState(
-    searchParams.get("destination") || "Mumbai Airport (BOM)"
+    searchParams.get("destination") || ""
   );
   const [travelDate, setTravelDate] = useState(
     searchParams.get("travelDate") || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
@@ -97,14 +97,10 @@ function PlannerInner() {
     searchParams.get("returnDate") || new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10)
   );
   const [departureTime, setDepartureTime] = useState(searchParams.get("departureTime") || "07:00");
-  const [extraStops, setExtraStops] = useState<ExtraStop[]>([
-    {
-      origin: "Mumbai, Maharashtra",
-      destination: "Goa",
-      travelDate: new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10),
-      departureTime: "09:00",
-    },
-  ]);
+  const [extraStops, setExtraStops] = useState<ExtraStop[]>([]);
+  const [roughSearch, setRoughSearch] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const [resultCoverage, setResultCoverage] = useState<"doors" | "area" | null>(null);
 
   const [adults, setAdults] = useState(Number(searchParams.get("adults") || 1));
   const [children, setChildren] = useState(0);
@@ -191,11 +187,24 @@ function PlannerInner() {
     setReviewJourney(null);
     setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
     setRecommendationToken(null); setReturnRecommendationToken(null);
-    setRelaxedNotice(null); setWeather(null); setDisclaimer(""); setSearchedRoundTrip(false);
+    setRelaxedNotice(null); setWeather(null); setDisclaimer(""); setSearchedRoundTrip(false); setResultCoverage(null); setSearchError("");
   }
 
   const runSearch = async () => {
-    if (loading || !origin.trim() || !destination.trim()) return;
+    if (loading) return;
+    const precise = !roughSearch;
+    const firstIssue = precise ? doorSelectionIssue(originPoint, destinationPoint) : null;
+    if (firstIssue) { setSearchError(firstIssue); return; }
+    if (tripType === "multi_city") {
+      if (!extraStops.length) { setSearchError("Add another city leg, or choose One-Way."); return; }
+      for (const [index, stop] of extraStops.entries()) {
+        const issue = precise ? doorSelectionIssue(stop.originPoint, stop.destinationPoint) : null;
+        if (issue) { setSearchError(`Leg ${index + 2}: ${issue}`); return; }
+      }
+    }
+    if (!origin.trim() || !destination.trim()) { setSearchError("Enter a pickup and drop-off location."); return; }
+    setSearchError("");
+    setResultCoverage(null);
     setLoading(true);
     setSearchedRoundTrip(false);
     setReviewJourney(null);
@@ -211,6 +220,7 @@ function PlannerInner() {
           originPoint: originPoint ?? undefined,
           destinationPoint: destinationPoint ?? undefined,
           requireKnownLocations: true,
+          requireDoorPoints: precise,
           strictFilters: true,
           destination: destination.trim(),
           tripType,
@@ -233,6 +243,7 @@ function PlannerInner() {
       if (res.ok) {
         const data = await res.json();
         setSearchedRoundTrip(tripType === "round_trip");
+        setResultCoverage(precise ? "doors" : "area");
         setJourneys(data.journeys || []);
         setRecommendationToken(data.recommendationToken || null);
         setReturnRecommendationToken(data.returnRecommendationToken || null);
@@ -245,18 +256,14 @@ function PlannerInner() {
         setSelectedId(data.journeys?.[0]?.id || null);
       } else {
         const data = await res.json();
-        notify(data.error || "Could not search for journeys.", "error");
+        setSearchError(data.error || "Could not search for journeys.");
       }
     } catch {
-      notify("Could not search for journeys. Please try again.", "error");
+      setSearchError("Could not search for journeys. Please try again.");
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    runSearch();
-  }, []);
 
   const detectGps = () => {
     if (!navigator.geolocation) {
@@ -354,12 +361,20 @@ function PlannerInner() {
             e.preventDefault();
             runSearch();
           }}
+          noValidate
           className="cos-glass rounded-[26px] p-5 space-y-3.5 shadow-cos-soft"
         >
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <h1 className="text-xl sm:text-2xl font-extrabold">Plan from door to door</h1>
+              <p className="text-xs text-slate-600 dark:text-slate-300">Choose the exact pickup and drop-off. Compare a direct ride or a journey with connecting legs.</p>
+            </div>
             <Link className="text-xs font-semibold underline" href="/saved-journeys">Saved journeys</Link>
           </div>
-          <PlannerTripBrief disabled={loading} onApply={applyTripBrief} />
+          <label className="flex w-fit items-center gap-2 text-xs">
+            <input type="checkbox" checked={roughSearch} onChange={e => { setRoughSearch(e.target.checked); setSearchError(""); }} />
+            Explore by city only (estimated pickup and drop-off)
+          </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="cos-segment text-xs font-semibold">
               {[
@@ -401,16 +416,16 @@ function PlannerInner() {
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
             <div className="md:col-span-3">
-              <p className="text-[11px] font-medium text-slate-500 mb-1">Pickup address</p>
-              <PlannerPlaceInput value={origin} name="Pickup address" point={originPoint}
+              <p className="text-[11px] font-medium text-slate-500 mb-1">1. Pickup door</p>
+              <PlannerPlaceInput value={origin} name="Pickup door" point={originPoint}
                 onChange={(label, point) => { setOrigin(label); setOriginPoint(point ?? null); }} />
               <button type="button" onClick={detectGps} className="text-[11px] text-blue-600 dark:text-blue-300 underline">
                 <LocateFixed className="w-3 h-3 inline mr-1" />Use my location
               </button>
             </div>
             <div className="md:col-span-3">
-              <p className="text-[11px] font-medium text-slate-500 mb-1">Destination address</p>
-              <PlannerPlaceInput value={destination} name="Destination address" point={destinationPoint}
+              <p className="text-[11px] font-medium text-slate-500 mb-1">2. Drop-off door</p>
+              <PlannerPlaceInput value={destination} name="Drop-off door" point={destinationPoint}
                 onChange={(label, point) => { setDestination(label); setDestinationPoint(point ?? null); }} />
             </div>
             <div className="md:col-span-2">
@@ -474,7 +489,7 @@ function PlannerInner() {
                 disabled={loading}
                 className="cos-btn-primary w-full py-2.5 px-4 text-xs"
               >
-                <Search className="w-3.5 h-3.5" /> {loading ? "Routing..." : "Search Routes"}
+                <Search className="w-3.5 h-3.5" /> {loading ? "Finding routes…" : roughSearch ? "Explore area routes" : "Find door-to-door routes"}
               </button>
             </div>
           </div>
@@ -531,8 +546,9 @@ function PlannerInner() {
                     setExtraStops((prev) => [
                       ...prev,
                       {
-                        origin: prev[prev.length - 1]?.destination || destination,
-                        destination: "Delhi",
+                        origin: prev.length ? prev[prev.length - 1].destination : destination,
+                        originPoint: prev.length ? prev[prev.length - 1].destinationPoint : destinationPoint ?? undefined,
+                        destination: "",
                         travelDate: returnDate,
                         departureTime: "10:00",
                       },
@@ -607,7 +623,18 @@ function PlannerInner() {
               />
             </div>
           </div>
+          <PlannerTripBrief disabled={loading} onApply={applyTripBrief} />
+          {searchError && <p role="alert" className="rounded-lg bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-900 dark:text-red-200">{searchError}</p>}
         </form>
+
+        {resultCoverage && (
+          <div className="cos-card px-4 py-3 space-y-1">
+            <h2 className="font-bold">{resultCoverage === "doors" ? "Your door-to-door options" : "Area estimates only"}</h2>
+            <p className="text-xs text-slate-600 dark:text-slate-300">{resultCoverage === "doors"
+              ? "Each route uses your selected pickup and drop-off. Times and fares are estimates unless labeled as listed; availability is checked separately."
+              : "City-level endpoints may not be your actual doors. Select both doors and search again before making bookings."}</p>
+          </div>
+        )}
 
         {relaxedNotice && (
           <div className="px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-800 dark:text-red-200 flex items-start gap-2">
@@ -655,7 +682,7 @@ function PlannerInner() {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               }`}
             >
-              Outbound: {origin} → {destination} ({journeys.length})
+              Outbound ({journeys.length})
             </button>
             <button
               onClick={() => {
@@ -669,7 +696,7 @@ function PlannerInner() {
                   : "bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
               }`}
             >
-              Return ({returnDate}): {destination} → {origin} ({returnJourneys.length})
+              Return ({returnJourneys.length})
             </button>
           </div>
         )}
@@ -735,6 +762,11 @@ function PlannerInner() {
                         {formatTimeIST(j.departureAt)} → {formatTimeIST(j.arrivalAt)}
                       </p>
                     </div>
+                  </div>
+
+                  <div className="space-y-1 break-words text-xs">
+                    <p><strong>{resultCoverage === "doors" ? "Pickup door" : "Planned pickup"}:</strong> {j.segments[0]?.fromName}</p>
+                    <p><strong>{resultCoverage === "doors" ? "Drop-off door" : "Planned drop-off"}:</strong> {j.segments.at(-1)?.toName}</p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 py-1">
