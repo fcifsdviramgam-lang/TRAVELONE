@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import QRCode from "qrcode";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, isElevatedRole } from "@/lib/auth";
 import { generateJourneyIcsCalendar } from "@/lib/tickets/ics";
@@ -43,36 +42,35 @@ export async function GET(
     });
   }
 
-  const tickets = await Promise.all(
-    booking.segments.map(async (seg) => {
-      const qrText = `TRAVELONE|${booking.bookingCode}|SEG${seg.segmentOrder}|${
-        seg.providerBookingRef || seg.status
-      }|${seg.fromName}->${seg.toName}`;
-      const qrDataUrl = await QRCode.toDataURL(qrText, { width: 160, margin: 1 });
-      return {
-        segmentId: seg.id,
-        segmentOrder: seg.segmentOrder,
-        mode: seg.mode,
-        providerName: seg.providerName,
-        dataSource: seg.dataSource,
-        providerBookingRef: seg.providerBookingRef,
-        fromName: seg.fromName,
-        toName: seg.toName,
-        scheduledDepartAt: seg.scheduledDepartAt,
-        scheduledArriveAt: seg.scheduledArriveAt,
-        platformOrGate: seg.platformOrGate,
-        fareInr: Number(seg.fareInr),
-        cancellationPolicy: seg.cancellationPolicy,
-        status: seg.status,
-        qrDataUrl,
-        mapsNavigationUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
-          seg.fromName
-        )}&destination=${encodeURIComponent(seg.toName)}`,
-        rideHandoffUrl: buildUberDeepLink(seg.toName),
-        externalBookingUrl: seg.externalBookingUrl,
-      };
-    })
-  );
+  // No stored carrier payload exists. Never manufacture a boarding QR.
+  const paymentIsDemo = booking.payments.some((p) => p.gateway === "sandbox");
+  const tickets = booking.segments.map((seg) => {
+    const isDemo = paymentIsDemo || seg.dataSource === "demo_adapter" ||
+      /^SBX-/i.test(seg.providerBookingRef || "");
+    return {
+      segmentId: seg.id,
+      segmentOrder: seg.segmentOrder,
+      mode: seg.mode,
+      providerName: seg.providerName,
+      dataSource: seg.dataSource,
+      providerBookingRef: seg.providerBookingRef,
+      fromName: seg.fromName,
+      toName: seg.toName,
+      scheduledDepartAt: seg.scheduledDepartAt,
+      scheduledArriveAt: seg.scheduledArriveAt,
+      platformOrGate: seg.platformOrGate,
+      fareInr: Number(seg.fareInr),
+      cancellationPolicy: seg.cancellationPolicy,
+      status: seg.status,
+      qrDataUrl: null,
+      isDemo,
+      mapsNavigationUrl: `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+        seg.fromName
+      )}&destination=${encodeURIComponent(seg.toName)}`,
+      rideHandoffUrl: buildUberDeepLink(seg.toName),
+      externalBookingUrl: seg.externalBookingUrl,
+    };
+  });
 
   return NextResponse.json({
     masterItinerary: {
@@ -99,7 +97,7 @@ export async function GET(
         { label: "Women Helpline", number: "1091" },
       ],
       disclaimer:
-        "This TravelOne Master Itinerary consolidates your multi-modal segments for convenience and does not replace official carrier-issued boarding passes or IRCTC/operator tickets. Sandbox tickets are simulated demonstration records.",
+        "This itinerary is not a boarding pass. Demo references are not real reservations. Obtain official tickets directly from the operator.",
       tickets,
     },
   });

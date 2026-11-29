@@ -53,7 +53,7 @@ interface MasterTicket {
   fareInr: number;
   status: string;
   cancellationPolicy: string | null;
-  qrDataUrl: string;
+  isDemo: boolean;
   mapsNavigationUrl: string;
   externalBookingUrl: string | null;
 }
@@ -125,9 +125,6 @@ export default function AutonomousBookingPage() {
   const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "netbanking" | "wallet">("upi");
   const [promoCode, setPromoCode] = useState("");
   const [appliedDiscountInr, setAppliedDiscountInr] = useState(0);
-  const [liveCheckoutOrder, setLiveCheckoutOrder] = useState<{ id: string; gateway: string; gatewayOrderId: string; amountInr: number } | null>(null);
-  const [liveGatewayPayId, setLiveGatewayPayId] = useState("");
-  const [liveGatewaySig, setLiveGatewaySig] = useState("");
   const [promoStatusMsg, setPromoStatusMsg] = useState("");
   const [passengers, setPassengers] = useState<
     { fullName: string; ageCategory: "adult" | "child" | "senior" | "infant"; seatPreference: string }[]
@@ -330,7 +327,7 @@ export default function AutonomousBookingPage() {
     e.preventDefault();
     if (!tripRequestId || !hold || !selectedOption) return;
     if (!termsAccepted) {
-      notify("Please check the confirmation box to authorize payment and booking.", "error");
+      notify("Please check the box to approve the demo.", "error");
       return;
     }
 
@@ -362,7 +359,7 @@ export default function AutonomousBookingPage() {
       }
 
       setLifecycleState("AWAITING_PAYMENT");
-      setProgressSteps((prev) => [...prev, "Waiting for secure payment…"]);
+      setProgressSteps((prev) => [...prev, "Preparing a simulated payment…"]);
 
       // 2. Backend Payment Order Creation & Verification
       const payRes = await fetch("/api/payments/create", {
@@ -383,17 +380,8 @@ export default function AutonomousBookingPage() {
         return;
       }
 
-      if (payData.requiresClientCheckout) {
-        setLiveCheckoutOrder({
-          id: payData.paymentOrder.id,
-          gateway: payData.paymentOrder.gateway,
-          gatewayOrderId: payData.paymentOrder.gatewayOrderId,
-          amountInr: payData.paymentOrder.amountInr,
-        });
-        notify(
-          `Live ${payData.paymentOrder.gateway.toUpperCase()} order created (${payData.paymentOrder.gatewayOrderId}). Complete checkout & verify payment below.`,
-          "info"
-        );
+      if (payData.requiresClientCheckout || payData.paymentOrder?.gateway !== "sandbox") {
+        notify("This demo cannot continue with a real payment order. No new charge was taken.", "error");
         setStage("confirm");
         return;
       }
@@ -401,8 +389,8 @@ export default function AutonomousBookingPage() {
       setLifecycleState("BOOKING_IN_PROGRESS");
       setProgressSteps((prev) => [
         ...prev,
-        "Payment verified securely on server.",
-        "Running Booking Orchestrator Saga across providers…",
+        "Simulated payment recorded. No charge was made.",
+        "Simulating the itinerary booking…",
       ]);
 
       // 3. Autonomous Booking Orchestrator Execution
@@ -452,7 +440,7 @@ export default function AutonomousBookingPage() {
         // SSE optional fallback
       }
 
-      // 4. Fetch Master Tickets & QR Codes
+      // 4. Fetch itinerary details
       const tRes = await fetch(`/api/bookings/${b.id}/tickets`);
       if (tRes.ok) {
         const tData = await tRes.json();
@@ -463,7 +451,7 @@ export default function AutonomousBookingPage() {
       setProgressSteps((prev) => [
         ...prev,
         b.lifecycleState === "BOOKING_CONFIRMED"
-          ? "All journey segments confirmed."
+          ? "Demo itinerary saved. No tickets were issued."
           : `Final state: ${b.lifecycleState}`,
       ]);
       setStage("tickets");
@@ -476,10 +464,10 @@ export default function AutonomousBookingPage() {
   const handleCancelAndRefund = async () => {
     if (!bookingId) return;
     const ok = await confirmAction({
-      title: "Cancel Booking & Initiate Refund",
+      title: "Cancel demo itinerary",
       message:
-        "Cancel all active segments and initiate eligible refund? Provider cancellation fees will be disclosed clearly.",
-      confirmLabel: "Cancel & Refund",
+        "This cancels the demo record. There is no actual payment to refund.",
+      confirmLabel: "Cancel demo",
       danger: true,
     });
     if (!ok) return;
@@ -503,7 +491,7 @@ export default function AutonomousBookingPage() {
     if (rRes.ok) {
       setLifecycleState(rData.lifecycleState);
       notify(
-        `Refund ${rData.refund.refundCode} processed: ${formatINR(rData.refund.amountInr)} (Non-refundable fee: ${formatINR(rData.refund.nonRefundableFeeInr)}).`,
+        "Demo cancelled. No real payment or refund was made.",
         "success"
       );
       const stRes = await fetch(`/api/bookings/${bookingId}/status`);
@@ -526,7 +514,7 @@ export default function AutonomousBookingPage() {
             <Sparkles className="w-6 h-6 text-[#0066FF]" /> Autonomous AI Trip Booking Engine
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Natural-language analysis → Live availability re-check → Explicit approval → Unified payment → Automated Saga booking
+            Plan a trip and try a simulated checkout. No real tickets are issued and no payment is taken.
           </p>
         </div>
         <span className="px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-bold tracking-wide">
@@ -1119,7 +1107,7 @@ export default function AutonomousBookingPage() {
           {/* Price Summary */}
           <div className="cos-card p-4 text-xs space-y-1.5">
             <div className="flex justify-between">
-              <span>Verified Segment Fares</span>
+              <span>Sample segment fares</span>
               <span className="tabular-nums">{formatINR(pricing.subtotalInr)}</span>
             </div>
             <div className="flex justify-between text-slate-500">
@@ -1137,7 +1125,7 @@ export default function AutonomousBookingPage() {
               </div>
             )}
             <div className="flex justify-between font-extrabold text-base pt-2 border-t border-slate-200 dark:border-slate-800">
-              <span>Final Approved Payable Amount</span>
+              <span>Simulated total (no charge)</span>
               <span className="tabular-nums text-[#0066FF]">
                 {formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}
               </span>
@@ -1152,8 +1140,7 @@ export default function AutonomousBookingPage() {
               className="mt-0.5"
             />
             <span>
-              I explicitly approve this verified itinerary, individual provider cancellation rules, separate-ticket connection disclosures, and authorize TravelOne to process{" "}
-              <strong>{formatINR(pricing.totalPayableInr)}</strong> and book all segments.
+              I approve a demo of this itinerary. The amount shown is for illustration only. No payment will be taken and no ticket will be issued.
             </span>
           </label>
 
@@ -1190,88 +1177,12 @@ export default function AutonomousBookingPage() {
               disabled={holdSecondsLeft === 0 || !termsAccepted}
               className="cos-btn-primary px-6 py-3 text-sm"
             >
-              <CreditCard className="w-4 h-4" /> Confirm and Pay {formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}
+              <CreditCard className="w-4 h-4" /> Run demo booking
             </button>
           </div>
         </form>
       )}
 
-      {/* Live Gateway Payment Verification Panel (Razorpay / Stripe 2-step) */}
-      {stage === "confirm" && liveCheckoutOrder && (
-        <div className="cos-glass rounded-[26px] p-5 max-w-3xl mx-auto space-y-3 border-2 border-[var(--cos-accent)] cos-pop-enter text-xs">
-          <p className="font-extrabold text-sm cos-accent-text">
-            Complete Live {liveCheckoutOrder.gateway.toUpperCase()} Verification ({liveCheckoutOrder.gatewayOrderId})
-          </p>
-          <p className="text-slate-500">
-            After authorizing {formatINR(liveCheckoutOrder.amountInr)} in your {liveCheckoutOrder.gateway} checkout sheet, verify the gateway payment reference below to trigger the Booking Orchestrator:
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input
-              value={liveGatewayPayId}
-              onChange={(e) => setLiveGatewayPayId(e.target.value)}
-              placeholder="Gateway Payment ID (e.g., pay_... or pi_...)"
-              className="cos-input px-3 py-2"
-            />
-            {liveCheckoutOrder.gateway === "razorpay" && (
-              <input
-                value={liveGatewaySig}
-                onChange={(e) => setLiveGatewaySig(e.target.value)}
-                placeholder="Razorpay HMAC Signature"
-                className="cos-input px-3 py-2"
-              />
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              const vRes = await fetch("/api/payments/verify", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  paymentOrderId: liveCheckoutOrder.id,
-                  gatewayPaymentId: liveGatewayPayId.trim(),
-                  gatewaySignature: liveGatewaySig.trim() || undefined,
-                }),
-              });
-              const vData = await vRes.json();
-              if (!vRes.ok) {
-                notify(vData.error || "Payment verification failed.", "error");
-                return;
-              }
-              setLiveCheckoutOrder(null);
-              notify("Payment verified cryptographically! Executing booking…", "success");
-              setStage("progress");
-              const exRes = await fetch("/api/bookings/execute", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  tripRequestId,
-                  paymentOrderId: liveCheckoutOrder.id,
-                  idempotencyKey: `exec-${liveCheckoutOrder.id}`,
-                }),
-              });
-              const exData = await exRes.json();
-              if (exRes.ok) {
-                setBookingId(exData.booking.id);
-                setBookingCode(exData.booking.bookingCode);
-                setLifecycleState(exData.booking.lifecycleState);
-                setBookingEvents(exData.booking.events || []);
-                const tRes = await fetch(`/api/bookings/${exData.booking.id}/tickets`);
-                if (tRes.ok) setMasterTickets((await tRes.json()).masterItinerary.tickets || []);
-                setStage("tickets");
-              } else {
-                notify(exData.error || "Orchestration failed.", "error");
-                setStage("confirm");
-              }
-            }}
-            className="cos-btn-primary px-5 py-2 text-xs"
-          >
-            Verify Gateway Signature &amp; Execute Booking
-          </button>
-        </div>
-      )}
-
-      {/* STAGE 4: REAL-TIME BOOKING PROGRESS SCREEN */}
       {stage === "progress" && (
         <div className="cos-glass rounded-[28px] p-8 max-w-xl mx-auto space-y-5 text-center cos-pop-enter">
           <div className="h-2 w-full rounded-full overflow-hidden bg-slate-200 dark:bg-slate-800"><div className="h-full w-full cos-progress-shimmer rounded-full" /></div>
@@ -1297,10 +1208,10 @@ export default function AutonomousBookingPage() {
           <div className="cos-glass rounded-[26px] p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold text-emerald-600 uppercase">
-                Master Booking • {lifecycleState}
+                Demo itinerary • No tickets issued
               </p>
               <h2 className="text-xl font-extrabold flex items-center gap-2">
-                <Ticket className="w-5 h-5 text-[#0066FF]" /> {bookingCode} — Master Travel Wallet
+                <Ticket className="w-5 h-5 text-[#0066FF]" /> {bookingCode} — Demo Travel Wallet
               </h2>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -1320,11 +1231,11 @@ export default function AutonomousBookingPage() {
                       providerBookingRef: t.providerBookingRef,
                       fromName: t.fromName,
                       toName: t.toName,
-                      qrDataUrl: t.qrDataUrl,
+                      isDemo: t.isDemo,
                       status: t.status,
                     })),
                   });
-                  notify("Saved QR boarding passes for offline viewing.", "success");
+                  notify("Itinerary saved for offline viewing.", "success");
                 }}
                 className="cos-btn-secondary px-3.5 py-2 text-xs text-[#0066FF]"
               >
@@ -1351,7 +1262,7 @@ export default function AutonomousBookingPage() {
                   onClick={handleCancelAndRefund}
                   className="cos-btn-secondary px-3.5 py-2 text-xs text-red-600"
                 >
-                  <XCircle className="w-4 h-4" /> Cancel &amp; Refund
+                  <XCircle className="w-4 h-4" /> Cancel Demo
                 </button>
               )}
             </div>
@@ -1366,24 +1277,19 @@ export default function AutonomousBookingPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {masterTickets.map((t) => (
               <div key={t.segmentId} className="cos-card p-4 flex gap-4 items-center">
-                <img
-                  src={t.qrDataUrl}
-                  alt={`QR Code for Segment ${t.segmentOrder}`}
-                  className="w-24 h-24 rounded-xl border border-slate-200 bg-white p-1 shrink-0"
-                />
                 <div className="min-w-0 flex-1 text-xs space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="px-2 py-0.5 rounded-full bg-[#0066FF] text-white text-[10px] font-bold uppercase">
                       Seg #{t.segmentOrder} • {t.mode}
                     </span>
-                    <span className="font-bold uppercase text-emerald-600">{t.status}</span>
+                    <span className="font-bold uppercase text-slate-600 dark:text-slate-300">{t.isDemo ? "Demo only" : t.status}</span>
                   </div>
                   <p className="font-bold text-sm truncate">{t.providerName}</p>
                   <p className="truncate">
                     {t.fromName} → {t.toName}
                   </p>
                   <p className="font-mono text-[11px] font-bold">
-                    Ref / PNR: {t.providerBookingRef || "External"}
+                    {t.isDemo ? "Demo reference" : "Provider reference"}: {t.providerBookingRef || "Not issued"}
                   </p>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <a

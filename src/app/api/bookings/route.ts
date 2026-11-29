@@ -7,7 +7,7 @@ import { generateRecordCode } from "@/lib/format";
 import { runBookingSaga } from "@/lib/booking/saga";
 import { strictSegmentSchema } from "@/lib/booking/validation";
 import { verifyJourneyQuote } from "@/lib/booking/quote-signature";
-import { calculatePromoDiscount, executePaymentCapture } from "@/lib/payments/gateway";
+import { calculatePromoDiscount, captureDemoPayment } from "@/lib/payments/gateway";
 import { logAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications";
 import type { JourneySegment, TransportMode } from "@/lib/providers/types";
@@ -77,9 +77,6 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  let claimedPromoId: string | null = null;
-  const reservedPartnerRoutes: { routeId: string; seats: number }[] = [];
-
   try {
     const body = await req.json();
     const parsed = bookingSchema.safeParse(body);
@@ -129,7 +126,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 2. Server-side Partner fare & seat verification + atomic seat reservation
+    // 2. Read partner fare and availability without reserving inventory
     const verifiedSegments: JourneySegment[] = [];
     for (const s of d.segments) {
       let authoritativeFare = Math.round(s.fareInr);
@@ -143,17 +140,11 @@ export async function POST(req: Request) {
         if (!route || !route.isActive || route.partner.approvalStatus !== "approved") {
           throw new Error("PARTNER_UNAVAILABLE: Selected partner route is no longer active.");
         }
-        // Atomic seat hold prevents overselling under concurrency
-        const seatHold = await prisma.partnerRoute.updateMany({
-          where: { id: route.id, isActive: true, seatsAvailable: { gte: paxCount } },
-          data: { seatsAvailable: { decrement: paxCount } },
-        });
-        if (seatHold.count === 0) {
+        if (route.seatsAvailable < paxCount) {
           throw new Error(
             `SEATS_SOLD_OUT: Not enough seats remaining on ${route.partner.businessName} (${route.originCity} → ${route.destCity}).`
           );
         }
-        reservedPartnerRoutes.push({ routeId: route.id, seats: paxCount });
         authoritativeFare = Math.round(Number(route.fareInr) * paxCount);
         authoritativeProvider = `${route.partner.businessName} (Verified Partner)`;
       }
@@ -206,7 +197,7 @@ export async function POST(req: Request) {
     const gstPct = Number(revCfg.gstPct ?? 5);
     const commissionPct = Number(revCfg.defaultCommissionPct ?? 5);
 
-    // 4. Atomic Promo Code Claim (prevents TOCTOU over-redemption)
+    // 4. Preview promo without redeeming it
     let discountInr = 0;
     let appliedPromo: string | null = null;
     if (d.promoCode?.trim()) {
@@ -220,20 +211,9 @@ export async function POST(req: Request) {
           maxDiscountInr: Number(promo.maxDiscountInr),
           minOrderInr: Number(promo.minOrderInr),
         });
-        if (computedDiscount > 0) {
-          const claimed = await prisma.promoCode.updateMany({
-            where: {
-              id: promo.id,
-              isActive: true,
-              usedCount: { lt: promo.usageLimit },
-            },
-            data: { usedCount: { increment: 1 } },
-          });
-          if (claimed.count === 1) {
-            claimedPromoId = promo.id;
-            discountInr = computedDiscount;
-            appliedPromo = code;
-          }
+        if (computedDiscount > 0 && promo.usedCount < promo.usageLimit) {
+          discountInr = computedDiscount;
+          appliedPromo = code;
         }
       }
     }
@@ -243,25 +223,8 @@ export async function POST(req: Request) {
     const totalPayableInr = Math.max(0, Math.round(subtotalInr + taxesAndFeesInr - discountInr));
     const commissionInr = Math.round((subtotalInr * commissionPct) / 100);
 
-    // 5. Capture Payment via Gateway Adapter
-    const payRes = await executePaymentCapture({
-      amountInr: totalPayableInr,
-      method: d.paymentMethod,
-      idempotencyKey: idemKey,
-    });
-    if (payRes.status === "created") {
-      return NextResponse.json(
-        {
-          requiresClientCheckout: true,
-          gateway: payRes.gateway,
-          gatewayOrderId: payRes.gatewayOrderId,
-          clientSecretOrKey: payRes.clientSecretOrKey,
-          amountInr: totalPayableInr,
-          message: "Live payment order created; complete payment verification before booking executes.",
-        },
-        { status: 202 }
-      );
-    }
+    // This route runs the demo saga, never a real gateway.
+    const payRes = captureDemoPayment({ idempotencyKey: idemKey });
     if (payRes.status !== "captured") {
       throw new Error("PAYMENT_FAILED: Payment authorization failed.");
     }
@@ -274,28 +237,6 @@ export async function POST(req: Request) {
 
     const bookingCode = generateRecordCode("T1BK");
     const isPartialFailure = saga.overallStatus === "partial_failure";
-
-    // On Saga partial failure, release held partner seats & promo usage immediately
-    if (isPartialFailure) {
-      if (claimedPromoId) {
-        await prisma.promoCode
-          .updateMany({
-            where: { id: claimedPromoId, usedCount: { gt: 0 } },
-            data: { usedCount: { decrement: 1 } },
-          })
-          .catch(() => {});
-        claimedPromoId = null;
-      }
-      for (const held of reservedPartnerRoutes) {
-        await prisma.partnerRoute
-          .update({
-            where: { id: held.routeId },
-            data: { seatsAvailable: { increment: held.seats } },
-          })
-          .catch(() => {});
-      }
-      reservedPartnerRoutes.length = 0;
-    }
 
     const booking = await prisma.booking.create({
       data: {
@@ -346,7 +287,7 @@ export async function POST(req: Request) {
               fareInr: s.fareInr,
               cancellationPolicy: s.cancellationPolicy,
               status: out?.status || "confirmed",
-              partnerRouteId: s.partnerRouteId || null,
+              partnerRouteId: null, // No live reservation to release on cancellation.
             };
           }),
         },
@@ -376,11 +317,11 @@ export async function POST(req: Request) {
       userId: user.id,
       type: "trip",
       title: isPartialFailure
-        ? `Booking ${bookingCode} Rolled Back (Auto-Refund)`
-        : `Booking ${bookingCode} Confirmed`,
+        ? `Demo itinerary ${bookingCode} did not complete`
+        : `Demo itinerary ${bookingCode} saved`,
       message: isPartialFailure
-        ? `${saga.summary} Full refund of ₹${totalPayableInr} initiated.`
-        : `${d.originAddress} → ${d.destinationAddress} (${verifiedSegments.length} segments). Track live in Active Journey.`,
+        ? `${saga.summary} No actual payment or refund was made.`
+        : `${d.originAddress} → ${d.destinationAddress} (${verifiedSegments.length} segments). No payment was taken and no tickets were issued.`,
       linkUrl: `/live/${booking.id}`,
     });
 
@@ -407,24 +348,6 @@ export async function POST(req: Request) {
       { status: 201 }
     );
   } catch (err) {
-    // Compensate any reserved promo or partner seats on unexpected failure
-    if (claimedPromoId) {
-      await prisma.promoCode
-        .updateMany({
-          where: { id: claimedPromoId, usedCount: { gt: 0 } },
-          data: { usedCount: { decrement: 1 } },
-        })
-        .catch(() => {});
-    }
-    for (const held of reservedPartnerRoutes) {
-      await prisma.partnerRoute
-        .update({
-          where: { id: held.routeId },
-          data: { seatsAvailable: { increment: held.seats } },
-        })
-        .catch(() => {});
-    }
-
     const msg = err instanceof Error ? err.message : "";
     if (msg.startsWith("SEATS_SOLD_OUT:") || msg.startsWith("PARTNER_UNAVAILABLE:")) {
       return NextResponse.json({ error: msg.replace(/^[A-Z_]+:\s*/, "") }, { status: 409 });

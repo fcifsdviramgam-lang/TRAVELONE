@@ -73,7 +73,7 @@ export function runBookingSaga(
     }
 
     const prefix = seg.mode.slice(0, 3).toUpperCase();
-    const ref = `${prefix}${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const ref = `SBX-${prefix}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     outcomeMap.set(seg.segmentOrder, {
       segmentOrder: seg.segmentOrder,
       mode: seg.mode,
@@ -82,10 +82,7 @@ export function runBookingSaga(
       status: "confirmed",
       providerBookingRef: ref,
       externalBookingUrl: seg.externalBookingUrl || null,
-      note:
-        seg.dataSource === "partner_db"
-          ? "Confirmed with verified TravelOne Partner."
-          : "Demonstration confirmation reference (Sandbox Adapter).",
+      note: "Demonstration reference only. No operator ticket was issued.",
     });
   }
 

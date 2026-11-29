@@ -11,7 +11,7 @@ export interface OfflineTicketCard {
     providerBookingRef: string | null;
     fromName: string;
     toName: string;
-    qrDataUrl: string;
+    isDemo?: boolean;
     status: string;
   }[];
 }

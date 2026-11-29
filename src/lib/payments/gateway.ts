@@ -141,6 +141,20 @@ export function calculatePromoDiscount(params: {
   return Math.round(Math.min(raw, params.maxDiscountInr, params.subtotalInr) * 100) / 100;
 }
 
+// TravelOne's current booking adapters issue demo references, not carrier tickets.
+export function captureDemoPayment(params: {
+  idempotencyKey: string;
+  simulatePaymentFailure?: boolean;
+}): PaymentIntentResult {
+  return {
+    gateway: "sandbox",
+    gatewayOrderId: `ord_sandbox_${params.idempotencyKey.slice(0, 16)}`,
+    gatewayPayId: params.simulatePaymentFailure ? "" : `pay_sandbox_${crypto.randomBytes(6).toString("hex")}`,
+    status: params.simulatePaymentFailure ? "failed" : "captured",
+    ...(params.simulatePaymentFailure ? { errorMessage: "Simulated payment failure. No charge was made." } : {}),
+  };
+}
+
 /**
  * Creates a server-side payment order (live Razorpay/Stripe returns "created" so the client
  * completes checkout and verifies via /api/payments/verify or webhook; Sandbox returns "captured").

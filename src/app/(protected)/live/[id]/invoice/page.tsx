@@ -61,6 +61,7 @@ export default function BookingInvoicePage({
   if (!booking) return <div className="h-40 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />;
 
   const pay = booking.payments[0];
+  const isDemo = booking.payments.some((p) => p.gateway === "sandbox") || booking.segments.some((s) => /^SBX-/i.test(s.providerBookingRef || ""));
   const gst = pay?.gstAmountInr ?? 0;
   const cgst = Math.round((gst / 2) * 100) / 100;
   const sgst = Math.round((gst - cgst) * 100) / 100;
@@ -79,7 +80,7 @@ export default function BookingInvoicePage({
           onClick={() => window.print()}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
         >
-          <Printer className="w-4 h-4" /> Print / Save PDF Invoice
+          <Printer className="w-4 h-4" /> Print / Save PDF
         </button>
       </div>
 
@@ -91,11 +92,11 @@ export default function BookingInvoicePage({
               One Platform. Every Transport. Door to Door.
             </p>
             <p className="text-[11px] text-slate-500 mt-1">
-              Tax Invoice &amp; Unified Multimodal Itinerary (IST)
+              {isDemo ? "Demo itinerary · Not a tax invoice" : "Unified Multimodal Itinerary (IST)"}
             </p>
           </div>
           <div className="text-right text-xs">
-            <p className="font-bold text-sm">Invoice #{booking.bookingCode}</p>
+            <p className="font-bold text-sm">{isDemo ? "Demo" : "Itinerary"} #{booking.bookingCode}</p>
             <p>Issued: {formatDateIST(booking.createdAt)}</p>
             <p className="uppercase font-semibold mt-0.5">Status: {booking.status}</p>
           </div>
@@ -186,7 +187,7 @@ export default function BookingInvoicePage({
               </div>
             )}
             <div className="flex justify-between font-extrabold text-sm pt-2 border-t border-slate-300">
-              <span>Total Paid</span>
+              <span>{isDemo ? "Simulated total (not charged)" : "Itinerary total"}</span>
               <span>{formatINR(booking.totalPayableInr)}</span>
             </div>
           </div>
@@ -198,7 +199,7 @@ export default function BookingInvoicePage({
               Payment Ref: <strong>{pay.transactionCode}</strong> ({pay.gateway.toUpperCase()} /{" "}
               {pay.method.toUpperCase()})
             </span>
-            <span>Computer-generated receipt — valid without physical signature.</span>
+            <span>{isDemo ? "No payment was taken." : "Check the provider for an official receipt."}</span>
           </div>
         )}
       </div>
