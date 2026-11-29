@@ -118,7 +118,10 @@ export async function extractDocumentText(
 
     if (ext === ".pdf" || mimeType === "application/pdf") {
       const pdfMod = await import("pdf-parse");
-      const pdfParseFn = pdfMod.default;
+      const pdfParseFn =
+        typeof pdfMod.default === "function"
+          ? pdfMod.default
+          : (pdfMod as unknown as (data: Buffer) => Promise<{ text?: string }>);
       const parsed = await pdfParseFn(buffer);
       const text = (parsed.text || "").replace(/\s+/g, " ").trim().slice(0, 25000);
       return { text: text || null, status: text ? "indexed" : "none" };

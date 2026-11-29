@@ -315,6 +315,9 @@ export interface CompleteJourneyOption {
   estimatedFareInr: number;
   totalCarbonKg: number;
   reliabilityScore: number; // 0-100
+  missedConnectionProbPct?: number;
+  compositeScore?: number;
+  isParetoOptimal?: boolean;
   luggageCompatible: boolean;
   accessibleFriendly: boolean;
   seniorFriendly: boolean;
@@ -323,6 +326,7 @@ export interface CompleteJourneyOption {
   cancellationSummary: string;
   explanation: string;
   modesUsed: TransportMode[];
+  quoteToken?: string;
   segments: JourneySegment[];
 }
 
@@ -343,4 +347,5 @@ export interface JourneySearchRequest {
   accessibleOnly?: boolean;
   maxTransfers?: number;
   maxWalkKm?: number;
+  weatherExtraBufferMin?: number;
 }

@@ -103,7 +103,7 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
           <div
             key={t.id}
             role="status"
-            className={`pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-medium ${
+            className={`pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-full shadow-cos-float backdrop-blur-xl border text-xs font-medium ${
               t.kind === "error"
                 ? "bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200"
                 : t.kind === "success"
@@ -137,14 +137,14 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
           role="dialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
-          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-[70] bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4 no-print"
           onClick={() => {
             confirmState.resolve(false);
             setConfirmState(null);
           }}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xl space-y-4"
+            className="w-full max-w-sm rounded-[26px] cos-glass p-6 shadow-cos-float space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="confirm-dialog-title" className="font-bold text-base">
@@ -188,7 +188,7 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
           role="dialog"
           aria-modal="true"
           aria-labelledby="prompt-dialog-title"
-          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4 no-print"
+          className="fixed inset-0 z-[70] bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4 no-print"
           onClick={() => {
             promptState.resolve(null);
             setPromptState(null);
@@ -200,7 +200,7 @@ export function UiFeedbackProvider({ children }: { children: React.ReactNode }) 
               promptState.resolve(promptVal.trim() || null);
               setPromptState(null);
             }}
-            className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-xl space-y-4"
+            className="w-full max-w-sm rounded-[26px] cos-glass p-6 shadow-cos-float space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h2 id="prompt-dialog-title" className="font-bold text-base">

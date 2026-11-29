@@ -5,6 +5,9 @@ import { normalizePhone, isValidNormalizedPhone } from "@/lib/phone";
 import { strictSegmentSchema, isValidBookingStatusTransition } from "@/lib/booking/validation";
 import { planMultimodalJourneys, planMultimodalJourneysDetailed } from "@/lib/routing/engine";
 import { checkRateLimit, getRateLimitBucketCount } from "@/lib/rate-limit";
+import { signJourneyQuote, verifyJourneyQuote } from "@/lib/booking/quote-signature";
+import { parseJsonBody } from "@/lib/http";
+import { z } from "zod";
 
 describe("TravelOne v9 Security & Regression Verification Suite", () => {
   const origEnv = { ...process.env };
@@ -112,5 +115,37 @@ describe("TravelOne v9 Security & Regression Verification Suite", () => {
       checkRateLimit(`evict-test-${i}`, 5, 60_000);
     }
     expect(getRateLimitBucketCount()).toBeLessThanOrEqual(5000);
+  });
+
+  it("signs and verifies journey quotes and rejects tampered or expired fares", () => {
+    const segs = [
+      {
+        segmentOrder: 1,
+        mode: "train",
+        providerName: "Indian Railways Demo",
+        fromName: "Mehsana",
+        toName: "Mumbai",
+        fareInr: 1250,
+      },
+    ];
+    const token = signJourneyQuote(segs, 30);
+    expect(verifyJourneyQuote(segs, token).valid).toBe(true);
+
+    // Tampering fare to ₹0 must fail HMAC verification
+    const tampered = [{ ...segs[0], fareInr: 0 }];
+    expect(verifyJourneyQuote(tampered, token).valid).toBe(false);
+
+    // Expired quote must fail verification
+    expect(verifyJourneyQuote(segs, token, Date.now() + 31 * 60_000).valid).toBe(false);
+  });
+
+  it("handles malformed JSON bodies safely with HTTP 400 via parseJsonBody", async () => {
+    const badReq = new Request("http://localhost/api/test", {
+      method: "POST",
+      body: "{not-valid-json",
+    });
+    const res = await parseJsonBody(badReq, z.object({ a: z.string() }));
+    expect(res.data).toBeNull();
+    expect(res.error?.status).toBe(400);
   });
 });

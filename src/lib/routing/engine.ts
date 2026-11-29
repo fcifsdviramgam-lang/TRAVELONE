@@ -1,3 +1,4 @@
+import { getIstTrafficMultiplier, scoreJourneyMultiObjective } from "@/lib/routing/graph-router";
 import {
   TRANSPORT_MODES,
   type CompleteJourneyOption,
@@ -102,7 +103,15 @@ function buildSegment(params: {
   platformOrGate?: string;
 }): JourneySegment {
   const meta = TRANSPORT_MODES[params.mode];
-  const arriveIso = addMinutes(params.departIso, params.durationMin);
+  const depHHMM = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(params.departIso));
+  const trafficMult = getIstTrafficMultiplier(depHHMM, params.mode);
+  const adjustedDurationMin = Math.max(5, Math.round(params.durationMin * trafficMult));
+  const arriveIso = addMinutes(params.departIso, adjustedDurationMin);
   return {
     id: params.id,
     segmentOrder: params.order,
@@ -127,7 +136,7 @@ function buildSegment(params: {
     toLat: params.toLat,
     toLng: params.toLng,
     distanceKm: Math.round(params.distanceKm * 10) / 10,
-    durationMin: Math.max(5, Math.round(params.durationMin)),
+    durationMin: adjustedDurationMin,
     transferBufferMin: params.transferBufferMin,
     scheduledDepartAt: params.departIso,
     scheduledArriveAt: arriveIso,
@@ -894,6 +903,12 @@ export function planMultimodalJourneys(
     if (req.preferredModes && req.preferredModes.length > 0) {
       if (!j.modesUsed.some((m) => req.preferredModes!.includes(m))) return false;
     }
+    if (req.requiredArrivalTime && /^\d{2}:\d{2}$/.test(req.requiredArrivalTime)) {
+      const deadlineMs = Date.parse(`${req.travelDate}T${req.requiredArrivalTime}:00+05:30`);
+      if (Number.isFinite(deadlineMs) && Date.parse(j.arrivalAt) > deadlineMs) {
+        return false;
+      }
+    }
     return true;
   });
 
@@ -942,9 +957,23 @@ export function planMultimodalJourneys(
     Overnight: 10,
   };
 
-  return filtered.sort((a, b) => {
+  const weatherBuf = req.weatherExtraBufferMin || 0;
+  const scored = filtered.map((j) => {
+    const metrics = scoreJourneyMultiObjective(j, filtered, weatherBuf);
+    return {
+      ...j,
+      compositeScore: metrics.compositeScore,
+      missedConnectionProbPct: metrics.missedConnectionProbPct,
+      isParetoOptimal: metrics.isParetoOptimal,
+      reliabilityScore: Math.max(50, Math.min(99, 100 - metrics.missedConnectionProbPct)),
+    };
+  });
+
+  return scored.sort((a, b) => {
     if (a.isSponsored !== b.isSponsored) return a.isSponsored ? 1 : -1;
-    return (priorityOrder[a.category] || 99) - (priorityOrder[b.category] || 99);
+    const pDiff = (priorityOrder[a.category] || 99) - (priorityOrder[b.category] || 99);
+    if (pDiff !== 0) return pDiff;
+    return (b.compositeScore || 0) - (a.compositeScore || 0);
   });
 }
 

@@ -79,11 +79,11 @@ export default function GlobalSearchModal({
       role="dialog"
       aria-modal="true"
       aria-label="Global Search"
-      className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center pt-16 p-4 no-print"
+      className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-start justify-center pt-16 p-4 no-print"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden"
+        className="w-full max-w-xl rounded-[28px] cos-glass shadow-cos-float overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
