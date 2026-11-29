@@ -356,6 +356,9 @@ function PlannerInner() {
           }}
           className="cos-glass rounded-[26px] p-5 space-y-3.5 shadow-cos-soft"
         >
+          <div className="flex justify-end">
+            <Link className="text-xs font-semibold underline" href="/saved-journeys">Saved journeys</Link>
+          </div>
           <PlannerTripBrief disabled={loading} onApply={applyTripBrief} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="cos-segment text-xs font-semibold">
