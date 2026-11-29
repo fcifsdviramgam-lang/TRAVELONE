@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { bookingSearch } from "@/lib/booking/provider-search-links";
 import { connectionsFor } from "@/lib/routing/connection-review";
 import { formatMoney, type CurrencyCode } from "@/lib/currency";
+import SaveJourneyOnDevice from "./SaveJourneyOnDevice";
 import { RideProviderHandoff } from "./RideProviderHandoff";
 import { availabilityText, type LegStatus } from "@/lib/booking/availability-display";
-import { TRANSPORT_MODES, type CompleteJourneyOption, type TransportMode } from "@/lib/providers/types";
+import { TRANSPORT_MODES, type CompleteJourneyOption } from "@/lib/providers/types";
 import { formatProposedPickupIST, rideProvidersFor } from "@/lib/providers/ride-handoff";
 
-const bookingSearch: Partial<Record<TransportMode, { label: string; href: string }>> = {
-  flight: { label: "Search current flights", href: "https://www.google.com/travel/flights" },
-  train: { label: "Check trains on IRCTC", href: "https://www.irctc.co.in/nget/train-search" },
-  private_bus: { label: "Check buses on redBus", href: "https://www.redbus.in/" },
-  intercity_bus: { label: "Check buses on redBus", href: "https://www.redbus.in/" },
-};
 type Check = { status: LegStatus; order: number };
 
 export default function JourneyAvailability({ journey, onClose, backup, onReviewBackup, currency }: {
@@ -56,6 +52,7 @@ export default function JourneyAvailability({ journey, onClose, backup, onReview
       <p className="text-xs text-slate-600 dark:text-slate-300">
         This check does not book or charge you. Approve and pay only on the provider’s booking page after verifying all required legs.
       </p>
+      <SaveJourneyOnDevice key={journey.availabilityToken || journey.id} journey={journey} />
       {!results && <p role={error ? "alert" : "status"} className="text-sm">{error || "Checking each leg…"}</p>}
       {error && <button className="text-xs underline" type="button" onClick={() => retry(attempt + 1)}>Try again</button>}
       {results && (
