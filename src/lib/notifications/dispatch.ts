@@ -45,8 +45,8 @@ export async function sendConsentedBookingConfirmation(params: {
   await createNotification({
     userId: params.userId,
     type: "trip",
-    title: `All Journey Segments Confirmed (${params.bookingCode})`,
-    message: `${params.origin} → ${params.destination} (${params.segmentCount} segments, ₹${params.totalPayableInr}). View QR tickets in your Ticket Wallet.`,
+    title: `Demo itinerary saved (${params.bookingCode})`,
+    message: `${params.origin} → ${params.destination} (${params.segmentCount} segments). No tickets were issued and no payment was taken.`,
     linkUrl: `/wallet`,
   });
 
@@ -73,12 +73,12 @@ export async function sendConsentedBookingConfirmation(params: {
         body: JSON.stringify({
           from,
           to: [user.email],
-          subject: `TravelOne Booking Confirmed — ${params.bookingCode}`,
+          subject: `TravelOne Demo Itinerary — ${params.bookingCode}`,
           html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;border-radius:18px;border:1px solid #e2e8f0;">
-            <h2 style="color:#0066FF;margin-top:0;">TravelOne Master Itinerary Confirmed</h2>
+            <h2 style="color:#0066FF;margin-top:0;">TravelOne Demo Itinerary</h2>
             <p>Hello ${user.fullName},</p>
-            <p>Your multi-modal journey <strong>${params.origin} → ${params.destination}</strong> (${params.segmentCount} segments) is confirmed under booking ID <strong>${params.bookingCode}</strong> for <strong>₹${params.totalPayableInr}</strong>.</p>
-            <p><a href="${appUrl}/live/${params.bookingId}" style="display:inline-block;background:#0066FF;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:600;">Open Live Tracker &amp; QR Tickets</a></p>
+            <p>Your multi-modal journey <strong>${params.origin} → ${params.destination}</strong> (${params.segmentCount} segments) was saved as a demo under reference <strong>${params.bookingCode}</strong>. No real tickets were issued and no payment was taken.</p>
+            <p><a href="${appUrl}/live/${params.bookingId}" style="display:inline-block;background:#0066FF;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:600;">View demo itinerary</a></p>
             <p style="font-size:11px;color:#64748b;">Note: TravelOne's Master Itinerary consolidates your segments and does not replace official carrier-issued boarding passes or IRCTC tickets.</p>
           </div>`,
         }),

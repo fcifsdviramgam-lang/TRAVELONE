@@ -854,7 +854,7 @@ function PlannerInner() {
                       }}
                       className="cos-btn-primary px-4 py-2 text-xs"
                     >
-                      Book Journey
+                      Try Demo Journey
                     </button>
                   </div>
                 </div>
@@ -891,7 +891,7 @@ function PlannerInner() {
                             onClick={() => openCheckoutModal(opt)}
                             className="mt-1 px-2.5 py-1 rounded cos-btn-primary text-[11px]"
                           >
-                            Book Leg
+                            Try Demo Leg
                           </button>
                         </div>
                       ))}
@@ -1029,7 +1029,7 @@ function PlannerInner() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Review and Confirm Unified Booking"
+          aria-label="Try simulated checkout"
           className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setBookingJourney(null)}
         >
@@ -1039,7 +1039,8 @@ function PlannerInner() {
             className="w-full max-w-lg rounded-[28px] cos-glass shadow-cos-float p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base">Review &amp; Confirm Unified Booking</h2>
+              <div><h2 className="font-bold text-base">Try simulated checkout</h2>
+              <p className="text-xs text-slate-600 dark:text-slate-300">No charge. No ticket. Use the operator link to book a real trip.</p></div>
               <button type="button" onClick={() => setBookingJourney(null)}>
                 <X className="w-4 h-4" />
               </button>
@@ -1107,7 +1108,7 @@ function PlannerInner() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium mb-1">Payment Method</label>
+                  <label className="block font-medium mb-1">Simulated payment method</label>
                   <select
                     value={paymentMethod}
                     onChange={(e) =>
@@ -1147,7 +1148,7 @@ function PlannerInner() {
                   </span>
                 </div>
                 <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200 dark:border-slate-800">
-                  <span>Est. Payable</span>
+                  <span>Estimated demo total</span>
                   <span>
                     {formatMoney(
                       bookingJourney.totalFareInr +
@@ -1179,7 +1180,7 @@ function PlannerInner() {
               className="cos-btn-primary w-full py-3 text-sm"
             >
               <CheckCircle2 className="w-4 h-4" />
-              {bookingSubmitting ? "Orchestrating Booking..." : "Approve & Pay Securely"}
+              {bookingSubmitting ? "Running demo…" : "Run demo booking"}
             </button>
           </form>
         </div>

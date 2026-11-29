@@ -71,6 +71,9 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
   ) {
     throw new Error("UNAUTHORIZED: Payment order does not match this trip request.");
   }
+  if (paymentOrder.gateway !== "sandbox") {
+    throw new Error("PAYMENT_UNVERIFIED: This demo cannot use a real payment order. Contact support if you already paid.");
+  }
   if (paymentOrder.status !== "verified") {
     throw new Error(
       `PAYMENT_UNVERIFIED: Payment order status is "${paymentOrder.status}". Verified payment is required before booking.`
@@ -188,7 +191,7 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
           fareInr: s.fareInr,
           cancellationPolicy: s.cancellationPolicy,
           status: "pending",
-          partnerRouteId: s.partnerRouteId || null,
+          partnerRouteId: null, // This demo does not reserve a live seat.
         })),
       },
       payments: {
@@ -283,11 +286,11 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
 
     const t0 = Date.now();
     if (seg.partnerRouteId) {
-      const seatHold = await prisma.partnerRoute.updateMany({
+      const availableRoute = await prisma.partnerRoute.findFirst({
         where: { id: seg.partnerRouteId, isActive: true, seatsAvailable: { gte: paxCount } },
-        data: { seatsAvailable: { decrement: paxCount } },
+        select: { id: true },
       });
-      if (seatHold.count === 0) {
+      if (!availableRoute) {
         failedOrder = seg.segmentOrder;
         failedSegObj = seg;
         failureReason = `Partner seats sold out on ${seg.providerName}.`;
@@ -416,12 +419,6 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
         where: { id: conf.dbId },
         data: { status: "cancelled" },
       });
-      if (conf.seg.partnerRouteId) {
-        await prisma.partnerRoute.update({
-          where: { id: conf.seg.partnerRouteId },
-          data: { seatsAvailable: { increment: paxCount } },
-        });
-      }
       await prisma.bookingAttempt.create({
         data: {
           bookingId: booking.id,
@@ -467,16 +464,6 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
     const paidAmt = Number(paymentOrder.amountInr);
     const refundAmt = Math.max(0, paidAmt - totalNonRefundable);
     const isPartialRefund = totalNonRefundable > 0 && refundAmt < paidAmt;
-
-    // Release promo code usage if one was claimed
-    if (paymentOrder.promoCode) {
-      await prisma.promoCode
-        .updateMany({
-          where: { code: paymentOrder.promoCode, usedCount: { gt: 0 } },
-          data: { usedCount: { decrement: 1 } },
-        })
-        .catch(() => {});
-    }
 
     // Execute refund via gateway adapter
     const gwRefund = await executeGatewayRefund({
@@ -529,9 +516,9 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
         endDate: lastArrive ? new Date(lastArrive) : new Date(tripRequest.departureDate),
         mode: "mixed",
         budgetInr: paymentOrder.amountInr,
-        actualSpendInr: paymentOrder.amountInr,
-        status: "active",
-        notes: `Booked automatically by TravelOne Orchestrator (${bookingCode}).`,
+        actualSpendInr: 0,
+        status: "planned",
+        notes: `TravelOne demonstration itinerary (${bookingCode}); no real ticket was issued.`,
         ownerId: input.userId,
         legs: {
           create: [...confirmedSegmentOrders].sort((a, b) => a.seg.segmentOrder - b.seg.segmentOrder).map((c, idx) => ({
@@ -544,14 +531,14 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
             departureAt: new Date(c.seg.scheduledDepartAt),
             arrivalAt: new Date(c.seg.scheduledArriveAt),
             fareInr: c.seg.fareInr,
-            bookingStatus: "confirmed",
+            bookingStatus: "planned",
           })),
         },
       },
     });
     linkedTripId = syncedTrip.id;
 
-    await recordEvent("BOOKING_CONFIRMED", LIFECYCLE_STAGE_MESSAGES.BOOKING_CONFIRMED, {
+    await recordEvent("BOOKING_CONFIRMED", "Demo itinerary saved. No real tickets were issued.", {
       segmentsConfirmed: confirmedSegmentOrders.length,
       syncedTripId: syncedTrip.id,
     });
@@ -594,8 +581,8 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
     await createNotification({
       userId: input.userId,
       type: "trip",
-      title: `Booking Recovery Executed (${bookingCode})`,
-      message: disruptionAlert!,
+      title: `Demo booking recovery (${bookingCode})`,
+      message: "The demo itinerary did not complete. No real ticket, charge, or refund was issued.",
       linkUrl: `/live/${booking.id}`,
     });
   }

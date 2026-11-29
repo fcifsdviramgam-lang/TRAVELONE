@@ -32,7 +32,7 @@ export default function OfflinePage() {
             <div>
               <h1 className="text-xl font-extrabold">Offline Companion Mode</h1>
               <p className="text-xs text-slate-500">
-                No internet connection detected. Showing your explicitly saved offline boarding passes.
+                No internet connection detected. Showing your saved itineraries, not boarding passes.
               </p>
             </div>
           </div>
@@ -78,18 +78,13 @@ export default function OfflinePage() {
                       key={t.segmentOrder}
                       className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 flex items-center gap-3"
                     >
-                      <img
-                        src={t.qrDataUrl}
-                        alt={`Offline QR ${t.segmentOrder}`}
-                        className="w-16 h-16 rounded-lg bg-white p-1 border"
-                      />
                       <div className="min-w-0">
                         <p className="font-bold uppercase text-[10px] text-[#0066FF]">
                           Seg #{t.segmentOrder} • {t.mode}
                         </p>
                         <p className="font-semibold truncate">{t.providerName}</p>
                         <p className="font-mono text-[11px] font-bold">
-                          Ref: {t.providerBookingRef || t.status}
+                          {t.isDemo || /^SBX-/i.test(t.providerBookingRef || "") ? "Demo reference" : "Reference (not a ticket)"}: {t.providerBookingRef || "Not issued"}
                         </p>
                       </div>
                     </div>

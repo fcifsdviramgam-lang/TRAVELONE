@@ -6,8 +6,7 @@ import { parseJsonBody } from "@/lib/http";
 import { generateRecordCode } from "@/lib/format";
 import {
   calculatePromoDiscount,
-  executePaymentCapture,
-  getActivePaymentGateway,
+  captureDemoPayment,
 } from "@/lib/payments/gateway";
 import { logAudit } from "@/lib/audit";
 
@@ -46,6 +45,9 @@ export async function POST(req: Request) {
     where: { idempotencyKey: idemKey },
   });
   if (existingOrder) {
+    if (existingOrder.gateway !== "sandbox") {
+      return NextResponse.json({ error: "No new payment was taken. Contact support about the existing payment order." }, { status: 409 });
+    }
     return NextResponse.json({
       paymentOrder: {
         ...existingOrder,
@@ -73,7 +75,6 @@ export async function POST(req: Request) {
   const targetPromoCode = approval.promoCode || d.promoCode?.trim() || null;
   let discountInr = 0;
   let appliedPromo: string | null = null;
-  let claimedPromoId: string | null = null;
 
   if (targetPromoCode) {
     const code = targetPromoCode.trim().toUpperCase();
@@ -86,16 +87,9 @@ export async function POST(req: Request) {
         maxDiscountInr: Number(promo.maxDiscountInr),
         minOrderInr: Number(promo.minOrderInr),
       });
-      if (computed > 0) {
-        const claimed = await prisma.promoCode.updateMany({
-          where: { id: promo.id, isActive: true, usedCount: { lt: promo.usageLimit } },
-          data: { usedCount: { increment: 1 } },
-        });
-        if (claimed.count === 1) {
-          claimedPromoId = promo.id;
-          discountInr = computed;
-          appliedPromo = code;
-        }
+      if (computed > 0 && promo.usedCount < promo.usageLimit) {
+        discountInr = computed;
+        appliedPromo = code;
       }
     }
   }
@@ -103,21 +97,10 @@ export async function POST(req: Request) {
   const finalAmountInr = Math.max(0, Math.round(Number(hold.totalPayableInr) - discountInr));
   const allowSim = process.env.NODE_ENV !== "production";
 
-  const capture = await executePaymentCapture({
-    amountInr: finalAmountInr,
-    method: d.method,
+  const capture = captureDemoPayment({
     idempotencyKey: idemKey,
     simulatePaymentFailure: allowSim ? d.simulatePaymentFailure : false,
   });
-
-  if (capture.status === "failed" && claimedPromoId) {
-    await prisma.promoCode
-      .updateMany({
-        where: { id: claimedPromoId, usedCount: { gt: 0 } },
-        data: { usedCount: { decrement: 1 } },
-      })
-      .catch(() => {});
-  }
 
   // Critical #1 Fix: Live Razorpay/Stripe order creation stays "created" (AWAITING_PAYMENT) until verified!
   const orderStatus =
@@ -135,7 +118,7 @@ export async function POST(req: Request) {
       tripRequestId: d.tripRequestId,
       userId: user.id,
       approvalId: approval.id,
-      gateway: getActivePaymentGateway(),
+      gateway: capture.gateway,
       gatewayOrderId: capture.gatewayOrderId || `ord_err_${Date.now()}`,
       gatewayPaymentId: capture.gatewayPayId || null,
       method: d.method,

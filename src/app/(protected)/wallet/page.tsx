@@ -41,7 +41,7 @@ interface WalletTicket {
   fareInr: number;
   status: string;
   cancellationPolicy: string | null;
-  qrDataUrl: string;
+  isDemo: boolean;
   mapsNavigationUrl: string;
   externalBookingUrl: string | null;
 }
@@ -103,11 +103,11 @@ export default function TicketWalletPage() {
         providerBookingRef: t.providerBookingRef,
         fromName: t.fromName,
         toName: t.toName,
-        qrDataUrl: t.qrDataUrl,
+        isDemo: t.isDemo,
         status: t.status,
       })),
     });
-    notify("QR boarding passes saved for offline viewing on /offline.", "success");
+    notify("Itinerary saved for offline viewing.", "success");
   };
 
   return (
@@ -118,7 +118,7 @@ export default function TicketWalletPage() {
             <Ticket className="w-6 h-6 cos-accent-text" /> TravelOne Ticket Wallet
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            All multi-modal QR passes, PNRs, calendar exports, and offline boarding passes in one vault
+            Itineraries, provider references and calendar exports. Use official operator tickets to travel.
           </p>
         </div>
         <Link href="/autonomous" className="cos-btn-primary px-4 py-2 text-xs">
@@ -221,11 +221,6 @@ export default function TicketWalletPage() {
                       key={t.segmentId}
                       className="cos-card p-4 flex items-center gap-4 hover:-translate-y-0.5"
                     >
-                      <img
-                        src={t.qrDataUrl}
-                        alt={`QR pass segment ${t.segmentOrder}`}
-                        className="w-24 h-24 rounded-2xl border border-slate-200 bg-white p-1.5 shrink-0"
-                      />
                       <div className="min-w-0 flex-1 text-xs space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span
@@ -238,7 +233,7 @@ export default function TicketWalletPage() {
                             #{t.segmentOrder} • {t.mode}
                           </span>
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600 uppercase text-[10px]">
-                            <CheckCircle2 className="w-3 h-3" /> {t.status}
+                            {t.isDemo ? "Demo only" : t.status}
                           </span>
                         </div>
                         <p className="font-bold text-sm truncate">{t.providerName}</p>
@@ -246,7 +241,7 @@ export default function TicketWalletPage() {
                           {t.fromName} → {t.toName}
                         </p>
                         <p className="font-mono text-[11px] font-bold">
-                          PNR / Ref: {t.providerBookingRef || "External"}
+                          {t.isDemo ? "Demo reference" : "Provider reference"}: {t.providerBookingRef || "Not issued"}
                         </p>
                         <div className="flex flex-wrap gap-3 pt-1">
                           <a
