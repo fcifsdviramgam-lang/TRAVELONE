@@ -1,6 +1,6 @@
 {
   "name": "travelone",
-  "version": "15.0.0",
+  "version": "17.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -14,7 +14,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "typecheck": "tsc --noEmit",
-    "start:prod": "prisma db execute --schema prisma/schema.prisma --file prisma/repair-unique-indexes.sql && prisma db push --skip-generate && npm run db:seed && next start --hostname 0.0.0.0"
+    "start:prod": "npx prisma db push --skip-generate --accept-data-loss=false && next start",
+    "db:migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/client": "^6.3.1",

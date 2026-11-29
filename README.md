@@ -1,23 +1,25 @@
-# TravelOne v14 — Peak Autonomous Multi-Modal Engineering Edition
+# TravelOne v17 — ColorOS 17 Motion & Complete Autonomous AI Travel Platform
 
 **Brand:** TravelOne  
 **Tagline:** *One Platform. Every Transport. Door to Door.*
 
-## Engineering Upgrades in Version 14
-1. **Time-Dependent Dijkstra Graph Router & Pareto Optimization (`src/lib/routing/graph-router.ts`, `src/lib/routing/engine.ts`):** Computes intercity multimodal shortest paths (`fastest`, `cheapest`, `eco`, `balanced`), applies IST peak-hour road congestion multipliers, enforces `requiredArrivalTime` deadlines, injects live Open-Meteo weather transfer buffers, and scores every route with **Pareto optimality**, **Composite Score (0–100)**, and **Missed-Connection Probability (%)**.
-2. **Live Payment Gateway Implementations (`src/lib/payments/gateway.ts`, `/api/payments/create`):** Real server-side REST integrations for **Razorpay Orders + Refunds** and **Stripe PaymentIntents** (with HMAC signature verification and automatic promo rollback on failed payment), falling back cleanly to the clearly labeled `sandbox` adapter when live keys are absent.
-3. **Hybrid Multi-Lingual (EN / HI / GU / Hinglish) + LLM Requirement Analyzer (`src/lib/ai/requirement-analyzer.ts`):** Parses English, Hindi, Gujarati, Hinglish, `DD/MM/YYYY`, and weekday prompts deterministically, enhanced with strict Zod-validated Gemini/OpenAI JSON extraction when an API key is configured.
-4. **Hardened Saga Orchestrator + Provider Circuit Breaker (`src/lib/providers/circuit-breaker.ts`, `src/lib/booking/orchestrator.ts`):** Atomic `ReservationHold` consumption lock preventing parallel double-booking, per-provider circuit breaker telemetry (`CLOSED` / `HALF_OPEN` / `OPEN`) surfaced in `/api/health` and `/admin`, DB-backed timeout status checks, automatic linked `Trip` + `TripLeg` sync, gateway refund dispatch, and automatic replacement route computation on partial failure.
-5. **True Multi-Tick SSE Streaming, Opt-In Offline Boarding Passes & Live Proactive Assistant:** Real 1s-tick SSE on `/api/bookings/[id]/status?stream=true`, user-consented offline QR ticket caching viewable on `/offline`, proactive weather & delay assistant on `/live/[id]`, live user-scoped DB tool calls in `/api/ai/assistant/chat`, and an in-UI Dev Sandbox Scenario tester on `/autonomous`.
+## Highlights of Version 17
+1. **ColorOS 17 Colors & Physics-Based Fluid Animations (`src/app/globals.css`, `tailwind.config.ts`, `CosPaletteSwitcher.tsx`):**
+   - **4 Live ColorOS 17 Accent Palettes:** Switch live in the top bar between **Luminous Azure** (`#0066FF`), **Aquamorphic Emerald** (`#059669`), **Sunrise Coral** (`#EF4444`), and **Nebula Violet** (`#6D28D9`)—persisted with zero FOUC via pre-hydration script.
+   - **Luminous Motion Engine:** Drifting GPU-composited `.cos-aurora-bg` ambient mesh, spring page/card entrance animations (`.cos-page-enter`, `.cos-stagger`, `.cos-pop-enter`), elastic press physics (`cubic-bezier(0.22, 1, 0.36, 1)`), animated `.cos-progress-shimmer` booking rail, and full `@media (prefers-reduced-motion: reduce)` compliance.
+2. **Dedicated Ticket Wallet (`/wallet`):** ColorOS 17 card-stack wallet unifying all confirmed bookings, QR boarding passes, PNRs, one-tap **Save Offline** (`/offline` with `/_next/static/*` Service Worker caching), `.ics` calendar export, GST receipts, navigation links, and official-ticket disclaimers.
+3. **Dedicated Cancellation & Refund Dashboard (`/refunds`, `/api/bookings/refunds`):** View active bookings, cancellations, disclosed non-refundable provider fees, and full/partial refund status with one-click cancellation and atomic refund settlement.
+4. **Structured OpenAI Function Calling & DPDP Consents (`src/lib/ai/function-caller.ts`, `src/lib/notifications/dispatch.ts`, `/api/profile/consent`):** Safe read-only OpenAI tool-calling loop excluding payment/booking mutations, plus explicit Email/SMS/WhatsApp notification consents and passenger data-retention settings on `/profile`.
+5. **Two-Step Live Gateway Checkout Sheet on `/autonomous`:** Handles live Razorpay/Stripe `requiresClientCheckout` orders directly inside Stage 3 via `/api/payments/verify` before triggering the Saga Orchestrator.
 
-## Setup & Verification
+## Quick Setup & Deploy
 ```bash
-cd travel-one-v14
-npm install
-cp .env.example .env      # Set DATABASE_URL, AUTH_SECRET (32+ chars), ENCRYPTION_KEY (32+ chars), CRON_SECRET, GEMINI_API_KEY
-npx prisma db push        # Syncs all 38 PostgreSQL models
+cd travel-one-v17
+npm install --include=dev --legacy-peer-deps
+cp .env.example .env      # Set DATABASE_URL, AUTH_SECRET (32+ chars), ENCRYPTION_KEY (32+ chars), CRON_SECRET, GEMINI_API_KEY / OPENAI_API_KEY
+npx prisma db push        # Syncs all 39 PostgreSQL models (adds User.consentJson)
 npm run db:seed           # Seeds Super Admin, TravelOne defaults & WELCOME10 promo
 npm run typecheck         # Confirms zero TypeScript errors
-npm run test              # Runs all 5 Vitest suites (core, security, ai-autobook, autonomous-booking, peak-engineering)
+npm run test              # Runs all 7 Vitest suites
 npm run build             # Confirms production Next.js + Prisma build
 ```
