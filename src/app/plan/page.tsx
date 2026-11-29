@@ -2,9 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { rideProvidersFor } from "@/lib/providers/ride-handoff";
-import { RideProviderHandoff } from "@/components/RideProviderHandoff";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
   Compass,
   Search,
@@ -13,8 +11,6 @@ import {
   Leaf,
   Footprints,
   ShieldCheck,
-  ExternalLink,
-  CheckCircle2,
   Scale,
   AlertTriangle,
   CloudSun,
@@ -26,7 +22,9 @@ import {
 import { useUiFeedback } from "@/components/UiFeedback";
 import JourneyMap from "@/components/JourneyMap";
 import FluidCloudPill from "@/components/FluidCloudPill";
-import LocationAutocompleteInput from "@/components/LocationAutocompleteInput";
+import PlannerPlaceInput from "@/components/PlannerPlaceInput";
+import JourneyAvailability from "@/components/JourneyAvailability";
+import { doorPointSchema, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
 import {
   TRANSPORT_MODES,
   type CompleteJourneyOption,
@@ -42,14 +40,9 @@ interface SavedAddr {
   city: string;
 }
 
-interface SavedPax {
-  id: string;
-  fullName: string;
-  ageCategory: string;
-  accessibilityNeeds?: string | null;
-}
-
 interface ExtraStop {
+  originPoint?: DoorPoint;
+  destinationPoint?: DoorPoint;
   origin: string;
   destination: string;
   travelDate: string;
@@ -80,13 +73,14 @@ function formatTimeIST(iso: string): string {
 }
 
 function PlannerInner() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [currency, setCurrency] = useState<CurrencyCode>("INR");
   const [tripType, setTripType] = useState<"one_way" | "round_trip" | "multi_city">(
     (searchParams.get("tripType") as "one_way" | "round_trip" | "multi_city") || "one_way"
   );
+  const [originPoint, setOriginPoint] = useState<DoorPoint | null>(null);
+  const [destinationPoint, setDestinationPoint] = useState<DoorPoint | null>(null);
   const [origin, setOrigin] = useState(searchParams.get("origin") || "Mehsana, Gujarat");
   const [destination, setDestination] = useState(
     searchParams.get("destination") || "Mumbai Airport (BOM)"
@@ -127,7 +121,7 @@ function PlannerInner() {
   const [dark, setDark] = useState(false);
   const [disclaimer, setDisclaimer] = useState("");
   const [relaxedNotice, setRelaxedNotice] = useState<string | null>(null);
-  const [checkoutIdempotencyKey, setCheckoutIdempotencyKey] = useState("");
+  const [reviewJourney, setReviewJourney] = useState<CompleteJourneyOption | null>(null);
   const [activeLegView, setActiveLegView] = useState<"outbound" | "return">("outbound");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -138,48 +132,15 @@ function PlannerInner() {
   const replaceBookingCode = searchParams.get("replaceBooking") || "";
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddr[]>([]);
-  const [savedPassengers, setSavedPassengers] = useState<SavedPax[]>([]);
-
-  // Unified Booking Checkout Modal
-  const [bookingJourney, setBookingJourney] = useState<CompleteJourneyOption | null>(null);
-  const [checkoutPassengers, setCheckoutPassengers] = useState<{ fullName: string; ageCategory: "adult" | "child" | "senior" | "infant" }[]>([{ fullName: "", ageCategory: "adult" }]);
-  const [promoCode, setPromoCode] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "netbanking" | "wallet">("upi");
-  const [simulateFailure, setSimulateFailure] = useState(false);
-  const [bookingSubmitting, setBookingSubmitting] = useState(false);
-  const [bookingError, setBookingError] = useState("");
-
   useEffect(() => {
     const isDark = localStorage.getItem("t1_theme") === "dark";
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
 
-    try {
-      const savedDraft = sessionStorage.getItem("t1_pending_checkout");
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft);
-        if (parsed?.journey) {
-          setBookingJourney(parsed.journey);
-          if (Array.isArray(parsed.passengers) && parsed.passengers.length > 0) {
-            setCheckoutPassengers(parsed.passengers);
-          }
-          if (parsed.promoCode) setPromoCode(parsed.promoCode);
-          setCheckoutIdempotencyKey(
-            typeof crypto !== "undefined" && crypto.randomUUID
-              ? crypto.randomUUID()
-              : `bk-${Date.now()}`
-          );
-          sessionStorage.removeItem("t1_pending_checkout");
-        }
-      }
-    } catch {
-      // Ignore malformed session draft
-    }
-
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowCompare(false);
-        setBookingJourney(null);
+        setReviewJourney(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -193,55 +154,36 @@ function PlannerInner() {
     document.documentElement.classList.toggle("dark", next);
   };
 
-  const openCheckoutModal = (journey: CompleteJourneyOption) => {
-    const slots: { fullName: string; ageCategory: "adult" | "child" | "senior" | "infant" }[] = [];
-    for (let i = 0; i < adults; i++) slots.push({ fullName: "", ageCategory: "adult" });
-    for (let i = 0; i < seniors; i++) slots.push({ fullName: "", ageCategory: "senior" });
-    for (let i = 0; i < children; i++) slots.push({ fullName: "", ageCategory: "child" });
-    if (slots.length === 0) slots.push({ fullName: "", ageCategory: "adult" });
-
-    // Pre-fill from saved passengers where available
-    slots.forEach((slot, idx) => {
-      if (savedPassengers[idx]?.fullName) {
-        slot.fullName = savedPassengers[idx].fullName;
-      }
-    });
-
-    setCheckoutPassengers(slots);
-    setBookingJourney(journey);
-    setBookingError("");
-    setCheckoutIdempotencyKey(
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `bk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    );
-  };
-
   useEffect(() => {
-    Promise.all([fetch("/api/profile/addresses"), fetch("/api/profile/passengers")])
-      .then(async ([aRes, pRes]) => {
-        if (aRes.ok) {
-          setIsAuthenticated(true);
-          setSavedAddresses((await aRes.json()).addresses || []);
-        }
-        if (pRes.ok) {
-          setIsAuthenticated(true);
-          const pax = (await pRes.json()).passengers || [];
-          setSavedPassengers(pax);
-        }
-      })
-      .catch(() => {});
+    fetch("/api/profile/addresses").then(async res => {
+      if (!res.ok) return;
+      setIsAuthenticated(true);
+      setSavedAddresses((await res.json()).addresses || []);
+    }).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (!reviewJourney) return;
+    const heading = document.getElementById("journey-availability-heading");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "nearest" });
+  }, [reviewJourney]);
+
   const runSearch = async () => {
-    if (!origin.trim() || !destination.trim()) return;
+    if (loading || !origin.trim() || !destination.trim()) return;
     setLoading(true);
+    setReviewJourney(null);
+    setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
+    setWeather(null); setDisclaimer(""); setRelaxedNotice(null);
     try {
       const res = await fetch("/api/journeys/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           origin: origin.trim(),
+          originPoint: originPoint ?? undefined,
+          destinationPoint: destinationPoint ?? undefined,
+          requireKnownLocations: true,
           destination: destination.trim(),
           tripType,
           travelDate,
@@ -269,7 +211,12 @@ function PlannerInner() {
         setRelaxedNotice(data.filtersRelaxed ? data.relaxedNotice : null);
         setActiveLegView("outbound");
         setSelectedId(data.journeys?.[0]?.id || null);
+      } else {
+        const data = await res.json();
+        notify(data.error || "Could not search for journeys.", "error");
       }
+    } catch {
+      notify("Could not search for journeys. Please try again.", "error");
     } finally {
       setLoading(false);
     }
@@ -284,15 +231,11 @@ function PlannerInner() {
       notify("Geolocation is not supported in this browser.", "error");
       return;
     }
-    navigator.geolocation.getCurrentPosition(async (pos) => {
-      const res = await fetch(
-        `/api/journeys/search?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`
-      );
-      if (res.ok) {
-        const d = await res.json();
-        if (d.label) setOrigin(d.label);
-      }
-    });
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const point = doorPointSchema.safeParse({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      if (!point.success) return notify("The planner currently supports points in India.", "error");
+      setOrigin(pinLabel(point.data)); setOriginPoint(point.data);
+    }, () => notify("Location access is unavailable. You can choose a pickup pin on the map.", "error"));
   };
 
   const toggleCompare = (id: string) => {
@@ -301,59 +244,6 @@ function PlannerInner() {
       if (prev.length >= 4) return prev;
       return [...prev, id];
     });
-  };
-
-  const submitUnifiedBooking = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bookingJourney) return;
-    setBookingError("");
-    setBookingSubmitting(true);
-    try {
-      const res = await fetch("/api/bookings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          originAddress: bookingJourney.originLabel,
-          destinationAddress: bookingJourney.destinationLabel,
-          journeyCategory: bookingJourney.category,
-          connectionType: bookingJourney.connectionType,
-          totalDurationMin: bookingJourney.totalDurationMin,
-          totalCarbonKg: bookingJourney.totalCarbonKg,
-          paymentMethod,
-          promoCode: promoCode.trim() || undefined,
-          idempotencyKey: checkoutIdempotencyKey || undefined,
-          quoteToken: bookingJourney.quoteToken || undefined,
-          simulateFailSegmentOrder: simulateFailure
-            ? bookingJourney.segments[bookingJourney.segments.length - 1]?.segmentOrder
-            : undefined,
-          passengers: checkoutPassengers.map((p, idx) => ({
-            fullName: p.fullName.trim() || `Traveler ${idx + 1}`,
-            ageCategory: p.ageCategory,
-          })),
-          segments: bookingJourney.segments,
-        }),
-      });
-      const data = await res.json();
-      if (res.status === 401) {
-        try {
-          sessionStorage.setItem(
-            "t1_pending_checkout",
-            JSON.stringify({ journey: bookingJourney, passengers: checkoutPassengers, promoCode })
-          );
-        } catch {
-          // Ignore storage quota errors
-        }
-        setBookingError("Please sign in first — your selected journey & passenger details are saved.");
-        return;
-      }
-      if (!res.ok) {
-        setBookingError(data.error || "Booking failed");
-        return;
-      }
-      router.push(`/live/${data.booking.id}`);
-    } finally {
-      setBookingSubmitting(false);
-    }
   };
 
   const activeList = activeLegView === "return" && returnJourneys.length ? returnJourneys : journeys;
@@ -415,7 +305,7 @@ function PlannerInner() {
         {replaceBookingCode && (
           <div className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
             <span>
-              <strong>Disruption Recovery Mode:</strong> Selecting a replacement connection for delayed booking <strong>{replaceBookingCode}</strong>. Confirming a replacement requires your explicit approval at checkout.
+              <strong>Disruption Recovery Mode:</strong> Selecting a replacement connection for delayed booking <strong>{replaceBookingCode}</strong>. Check the replacement with its provider. This does not change the existing booking.
             </span>
             <Link href="/live" className="underline font-bold shrink-0">Back to Live</Link>
           </div>
@@ -458,7 +348,7 @@ function PlannerInner() {
                   <button
                     key={addr.id}
                     type="button"
-                    onClick={() => setOrigin(`${addr.address}, ${addr.city}`)}
+                    onClick={() => { setOrigin(`${addr.address}, ${addr.city}`); setOriginPoint(null); }}
                     className="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium hover:underline"
                   >
                     {addr.label}: {addr.city}
@@ -468,34 +358,19 @@ function PlannerInner() {
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">From</label>
-              <div className="flex gap-1">
-                <LocationAutocompleteInput
-                  required
-                  value={origin}
-                  onChange={setOrigin}
-                  className="w-full px-3 py-2 cos-input text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={detectGps}
-                  title="Use GPS location"
-                  className="px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <LocateFixed className="w-3.5 h-3.5 text-blue-600" />
-                </button>
-              </div>
+              <p className="text-[11px] font-medium text-slate-500 mb-1">Pickup address</p>
+              <PlannerPlaceInput value={origin} name="Pickup address" point={originPoint}
+                onChange={(label, point) => { setOrigin(label); setOriginPoint(point ?? null); }} />
+              <button type="button" onClick={detectGps} className="text-[11px] text-blue-600 dark:text-blue-300 underline">
+                <LocateFixed className="w-3 h-3 inline mr-1" />Use my location
+              </button>
             </div>
             <div className="md:col-span-3">
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">To</label>
-              <LocationAutocompleteInput
-                required
-                value={destination}
-                onChange={setDestination}
-                className="w-full px-3 py-2 cos-input text-xs"
-              />
+              <p className="text-[11px] font-medium text-slate-500 mb-1">Destination address</p>
+              <PlannerPlaceInput value={destination} name="Destination address" point={destinationPoint}
+                onChange={(label, point) => { setDestination(label); setDestinationPoint(point ?? null); }} />
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -570,25 +445,23 @@ function PlannerInner() {
                 <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs">
                   <span className="sm:col-span-1 font-bold text-slate-500">Leg {idx + 2}</span>
                   <div className="sm:col-span-4">
-                    <LocationAutocompleteInput
+                    <PlannerPlaceInput name={`Leg ${idx + 2} pickup`} point={stop.originPoint ?? null}
                       value={stop.origin}
-                      onChange={(val) =>
+                      onChange={(val, point) =>
                         setExtraStops((prev) =>
-                          prev.map((s, i) => (i === idx ? { ...s, origin: val } : s))
+                          prev.map((s, i) => (i === idx ? { ...s, origin: val, originPoint: point } : s))
                         )
                       }
-                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                   </div>
                   <div className="sm:col-span-4">
-                    <LocationAutocompleteInput
+                    <PlannerPlaceInput name={`Leg ${idx + 2} destination`} point={stop.destinationPoint ?? null}
                       value={stop.destination}
-                      onChange={(val) =>
+                      onChange={(val, point) =>
                         setExtraStops((prev) =>
-                          prev.map((s, i) => (i === idx ? { ...s, destination: val } : s))
+                          prev.map((s, i) => (i === idx ? { ...s, destination: val, destinationPoint: point } : s))
                         )
                       }
-                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                   </div>
                   <input
@@ -724,6 +597,7 @@ function PlannerInner() {
           <div className="flex gap-2">
             <button
               onClick={() => {
+                setReviewJourney(null);
                 setActiveLegView("outbound");
                 setSelectedId(journeys[0]?.id || null);
               }}
@@ -737,6 +611,7 @@ function PlannerInner() {
             </button>
             <button
               onClick={() => {
+                setReviewJourney(null);
                 setActiveLegView("return");
                 setSelectedId(returnJourneys[0]?.id || null);
               }}
@@ -754,6 +629,8 @@ function PlannerInner() {
         {/* Main Split Layout: Journey Cards + Map */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-4">
+            {reviewJourney && <JourneyAvailability key={reviewJourney.availabilityToken}
+              journey={reviewJourney} onClose={() => setReviewJourney(null)} />}
             {activeList.map((j) => {
               const isSelected = selectedJourney?.id === j.id;
               const isCompared = compareIds.includes(j.id);
@@ -764,7 +641,7 @@ function PlannerInner() {
                   tabIndex={0}
                   onClick={() => setSelectedId(j.id)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
+                    if (e.currentTarget === e.target && (e.key === "Enter" || e.key === " ")) {
                       e.preventDefault();
                       setSelectedId(j.id);
                     }
@@ -852,11 +729,12 @@ function PlannerInner() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        openCheckoutModal(j);
+                        setSelectedId(j.id);
+                        setReviewJourney(j);
                       }}
                       className="cos-btn-primary px-4 py-2 text-xs"
                     >
-                      Book Journey
+                      Check availability
                     </button>
                   </div>
                 </div>
@@ -890,10 +768,10 @@ function PlannerInner() {
                           </p>
                           <button
                             type="button"
-                            onClick={() => openCheckoutModal(opt)}
+                            onClick={() => setReviewJourney(opt)}
                             className="mt-1 px-2.5 py-1 rounded cos-btn-primary text-[11px]"
                           >
-                            Book Leg
+                            Check availability
                           </button>
                         </div>
                       ))}
@@ -943,17 +821,7 @@ function PlannerInner() {
                           {s.providerName} • {formatTimeIST(s.scheduledDepartAt)} –{" "}
                           {formatTimeIST(s.scheduledArriveAt)} ({formatMins(s.durationMin)})
                         </p>
-                        <RideProviderHandoff {...s} />
-                        {!rideProvidersFor(s.mode).length && s.externalBookingUrl && (
-                          <a
-                            href={s.externalBookingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium"
-                          >
-                            Open Verified Provider Link <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
+                        <p className="text-[11px] text-slate-500">Use Check availability for booking options.</p>
                       </div>
                     ))}
                   </div>
@@ -1027,166 +895,6 @@ function PlannerInner() {
         </div>
       )}
 
-      {/* Unified Saga Booking Checkout Modal */}
-      {bookingJourney && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Review and Confirm Unified Booking"
-          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setBookingJourney(null)}
-        >
-          <form
-            onSubmit={submitUnifiedBooking}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-[28px] cos-glass shadow-cos-float p-6 space-y-4 max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base">Review &amp; Confirm Unified Booking</h2>
-              <button type="button" onClick={() => setBookingJourney(null)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {bookingError && (
-              <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
-                <span>{bookingError}</span>
-                {bookingError.includes("sign in") && (
-                  <Link href={`/login?next=${encodeURIComponent(`/plan?${searchParams.toString()}`)}`} className="underline font-bold">Sign In &amp; Resume</Link>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-3 text-xs">
-              {savedPassengers.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 items-center">
-                  <span className="text-slate-500">Quick-Fill Saved:</span>
-                  {savedPassengers.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() =>
-                        setCheckoutPassengers((prev) => {
-                          const idx = prev.findIndex((s) => !s.fullName.trim());
-                          const targetIdx = idx === -1 ? 0 : idx;
-                          return prev.map((s, i) =>
-                            i === targetIdx ? { ...s, fullName: p.fullName } : s
-                          );
-                        })
-                      }
-                      className="px-2.5 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950 text-[#0066FF] dark:text-sky-300 font-semibold"
-                    >
-                      + {p.fullName}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <label className="block font-semibold">
-                  Passengers ({checkoutPassengers.length}) *
-                </label>
-                {checkoutPassengers.map((pax, idx) => (
-                  <div key={idx} className="flex gap-2">
-                    <input
-                      required
-                      value={pax.fullName}
-                      onChange={(e) =>
-                        setCheckoutPassengers((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, fullName: e.target.value } : item
-                          )
-                        )
-                      }
-                      placeholder={`Passenger ${idx + 1} Full Name (as on Gov ID)`}
-                      className="cos-input flex-1 px-3.5 py-2 text-sm"
-                    />
-                    <span className="px-3 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold uppercase self-center">
-                      {pax.ageCategory}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-medium mb-1">Payment Method</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(e.target.value as "upi" | "card" | "netbanking" | "wallet")
-                    }
-                    className="w-full px-3 py-2 cos-input text-xs"
-                  >
-                    <option value="upi">UPI (GPay / PhonePe / Paytm)</option>
-                    <option value="card">Credit / Debit Card</option>
-                    <option value="netbanking">Net Banking</option>
-                    <option value="wallet">Digital Wallet</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-medium mb-1">Promo Code (WELCOME10)</label>
-                  <input
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                    placeholder="WELCOME10"
-                    className="w-full px-3 py-2 cos-input text-xs uppercase"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1">
-                <div className="flex justify-between">
-                  <span>Segment Fares Subtotal</span>
-                  <span>{formatMoney(bookingJourney.totalFareInr, currency)}</span>
-                </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>Convenience Fee + GST (5%)</span>
-                  <span>
-                    {formatMoney(
-                      49 + Math.round(((bookingJourney.totalFareInr + 49) * 5) / 100),
-                      currency
-                    )}
-                  </span>
-                </div>
-                <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200 dark:border-slate-800">
-                  <span>Est. Payable</span>
-                  <span>
-                    {formatMoney(
-                      bookingJourney.totalFareInr +
-                        49 +
-                        Math.round(((bookingJourney.totalFareInr + 49) * 5) / 100),
-                      currency
-                    )}
-                  </span>
-                </div>
-              </div>
-
-              {process.env.NODE_ENV !== "production" && (
-                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={simulateFailure}
-                    onChange={(e) => setSimulateFailure(e.target.checked)}
-                  />
-                  <span className="inline-flex items-center gap-1">
-                    <AlertTriangle className="w-3.5 h-3.5" /> Dev Only: Test Saga Rollback &amp; Auto-Refund
-                  </span>
-                </label>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={bookingSubmitting}
-              className="cos-btn-primary w-full py-3 text-sm"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              {bookingSubmitting ? "Orchestrating Booking..." : "Approve & Pay Securely"}
-            </button>
-          </form>
-        </div>
-      )}
     </div>
   );
 }
