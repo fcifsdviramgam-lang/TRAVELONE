@@ -6,6 +6,7 @@ import { INDIAN_HUBS, findNearestHubByCoords, resolveHub } from "@/lib/providers
 import { fetchDestinationWeather } from "@/lib/weather";
 import { signJourneyQuote } from "@/lib/booking/quote-signature";
 import { doorPointSchema } from "@/lib/routing/door-location";
+import { signRecommendation } from "@/lib/booking/recommendation-token";
 import { signAvailability } from "@/lib/booking/availability";
 import type { CompleteJourneyOption, TransportMode } from "@/lib/providers/types";
 
@@ -195,14 +196,16 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       journeys,
+      recommendationToken: signRecommendation(journeys),
+      returnRecommendationToken: signRecommendation(returnJourneys),
       filtersRelaxed: detailed.filtersRelaxed,
       relaxedNotice: detailed.relaxedNotice,
       returnJourneys,
-      multiCityLegs,
+      multiCityLegs: multiCityLegs.map(leg => ({ ...leg, recommendationToken: signRecommendation(leg.options) })),
       weather,
       disclaimer:
         "Partner routes reflect database fares; non-partner schedules and fares are clearly labeled demonstration estimates until commercial provider APIs are connected.",
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("Journey search error:", err);
     return NextResponse.json({ error: "Journey search failed" }, { status: 500 });
