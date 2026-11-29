@@ -1,0 +1,209 @@
+import { assertModuleEnabled } from "@/lib/module-guard";
+import { Prisma } from "@prisma/client";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import {
+  validateUploadFile,
+  saveUploadedFile,
+  extractDocumentText,
+} from "@/lib/storage";
+import { isSupportedImageMime, runVisionOcr } from "@/lib/ocr";
+import { getAppSettings } from "@/lib/settings";
+import { logAudit } from "@/lib/audit";
+
+export async function GET(req: Request) {
+  const modErr = await assertModuleEnabled("documents");
+  if (modErr) return modErr;
+
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasPermission(user.role, "documents:view")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const q = searchParams.get("q")?.trim() || "";
+  const category = searchParams.get("category")?.trim() || "";
+
+  const accessFilter = isElevatedRole(user.role)
+    ? {}
+    : {
+        OR: [
+          { ownerId: user.id },
+          { accessScope: "organization" },
+          { accessScope: "department", department: user.department },
+        ],
+      };
+
+  const documents = await prisma.document.findMany({
+    where: {
+      deletedAt: null,
+      AND: [
+        accessFilter,
+        ...(category ? [{ category }] : []),
+        ...(q
+          ? [
+              {
+                OR: [
+                  { title: { contains: q, mode: "insensitive" as const } },
+                  { fileName: { contains: q, mode: "insensitive" as const } },
+                  { extractedText: { contains: q, mode: "insensitive" as const } },
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    include: {
+      trip: { select: { id: true, recordCode: true, title: true } },
+      owner: { select: { fullName: true } },
+      versions: { orderBy: { versionNumber: "desc" } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return NextResponse.json({
+    documents: documents.map((d) => ({
+      id: d.id,
+      title: d.title,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      fileSizeBytes: d.fileSizeBytes,
+      category: d.category,
+      accessScope: d.accessScope,
+      currentVersion: d.currentVersion,
+      ocrStatus: d.ocrStatus,
+      ocrMetadata: d.ocrMetadata,
+      isImage: isSupportedImageMime(d.mimeType, d.fileName),
+      hasRagText: Boolean(d.extractedText && d.extractedText.length > 0),
+      trip: d.trip,
+      ownerName: d.owner.fullName,
+      versions: d.versions,
+      createdAt: d.createdAt,
+    })),
+  });
+}
+
+export async function POST(req: Request) {
+  const modErr = await assertModuleEnabled("documents");
+  if (modErr) return modErr;
+
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasPermission(user.role, "documents:create")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  try {
+    const formData = await req.formData();
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Please attach a file" }, { status: 400 });
+    }
+
+    const title = String(formData.get("title") || file.name).trim().slice(0, 180);
+    const category = String(formData.get("category") || "Ticket / Boarding Pass").trim();
+    const accessScopeRaw = String(formData.get("accessScope") || "private");
+    const accessScope = ["private", "department", "organization"].includes(accessScopeRaw)
+      ? accessScopeRaw
+      : "private";
+    const tripId = String(formData.get("tripId") || "").trim() || null;
+    const notesText = String(formData.get("notesText") || "").trim();
+    const autoOcr = String(formData.get("autoOcr") || "true") !== "false";
+
+    const validationError = validateUploadFile(file.name, file.type, file.size);
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const storageKey = await saveUploadedFile(file.name, buffer);
+
+    let extractedTextParts: string[] = notesText ? [notesText] : [];
+    let ocrStatus = notesText ? "manual" : "none";
+    let ocrMetadata: Record<string, unknown> | null = null;
+
+    if (isSupportedImageMime(file.type, file.name) && autoOcr) {
+      const settings = await getAppSettings();
+      const ocrRes = await runVisionOcr({
+        buffer,
+        mimeType: file.type,
+        providerOverride: settings.ai_config.provider,
+        modelOverride: settings.ai_config.model,
+      });
+
+      if (ocrRes.data) {
+        ocrStatus = "vision_ocr";
+        ocrMetadata = { ...ocrRes.data };
+        extractedTextParts.push(
+          `[AI Vision OCR: ${ocrRes.data.documentType}] ${ocrRes.data.summary}\n${ocrRes.data.rawText}`
+        );
+        if (ocrRes.promptTokens + ocrRes.completionTokens > 0) {
+          await prisma.aiUsageLog.create({
+            data: {
+              userId: user.id,
+              provider: ocrRes.provider,
+              model: ocrRes.model,
+              promptTokens: ocrRes.promptTokens,
+              completionTokens: ocrRes.completionTokens,
+              estimatedCostUsd: ocrRes.estimatedCostUsd,
+              estimatedCostInr:
+                ocrRes.estimatedCostUsd * (settings.ai_config.usdToInrRate || 85),
+            },
+          });
+        }
+      }
+    } else {
+      const extracted = await extractDocumentText(file.name, file.type, buffer);
+      if (extracted.text) {
+        extractedTextParts.push(extracted.text);
+        ocrStatus = "indexed";
+      }
+    }
+
+    const combinedText =
+      extractedTextParts.filter(Boolean).join("\n").slice(0, 25000) || null;
+
+    const doc = await prisma.document.create({
+      data: {
+        title,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        fileSizeBytes: file.size,
+        storageKey,
+        category,
+        accessScope,
+        currentVersion: 1,
+        ocrStatus,
+        extractedText: combinedText,
+        ocrMetadata: (ocrMetadata ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+        tripId,
+        ownerId: user.id,
+        department: user.department,
+        versions: {
+          create: {
+            versionNumber: 1,
+            fileName: file.name,
+            storageKey,
+            fileSizeBytes: file.size,
+            uploadedBy: user.fullName,
+          },
+        },
+      },
+    });
+
+    await logAudit({
+      actorId: user.id,
+      action: "CREATE",
+      entityType: "Document",
+      entityId: doc.id,
+      summary: `Uploaded "${doc.title}" v1 (${doc.fileName}, extract=${ocrStatus})`,
+    });
+
+    return NextResponse.json({ document: doc }, { status: 201 });
+  } catch (err) {
+    console.error("Upload document error:", err);
+    return NextResponse.json({ error: "Failed to upload document" }, { status: 500 });
+  }
+}

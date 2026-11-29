@@ -5,10 +5,13 @@ const prisma = new PrismaClient();
 
 async function main() {
   const email = process.env.SEED_ADMIN_EMAIL || "admin@travelone.app";
-  const password = process.env.SEED_ADMIN_PASSWORD || "Admin@12345";
+  const password = process.env.SEED_ADMIN_PASSWORD;
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (!existing) {
+    if (!password || password.length < 16) {
+      throw new Error("Set SEED_ADMIN_PASSWORD to at least 16 characters before creating the administrator.");
+    }
     const passwordHash = await bcrypt.hash(password, 12);
     await prisma.user.create({
       data: {
