@@ -969,6 +969,9 @@ export default function AdminPage() {
           </table>
         </div>
       )}
+      <a href="/admin/flight-pilot" className="block cos-card p-4 text-sm font-semibold text-blue-700 dark:text-blue-300 underline">
+        Duffel test booking and cancellation
+      </a>
       <AdminRideApiCheck />
       <AdminProviderMatrix />
     </div>

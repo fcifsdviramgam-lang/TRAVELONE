@@ -898,3 +898,25 @@ model ProviderApiLog {
   @@index([providerKey, createdAt])
   @@index([status, createdAt])
 }
+
+// Isolated Duffel test-mode audit and duplicate guard. No traveler or payment data.
+model SandboxFlightAttempt {
+  id                     String    @id @default(uuid())
+  offerId                String    @unique
+  userId                 String
+  fareAmount             String
+  fareCurrency           String
+  approvedOffer          Json
+  pendingOwner           String?   @unique
+  state                  String
+  approvedAt             DateTime
+  providerOrderId        String?   @unique
+  providerReference      String?
+  cancellationId         String?
+  cancellationSnapshot   Json?
+  cancellationApprovedAt DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+}

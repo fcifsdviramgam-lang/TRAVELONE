@@ -46,12 +46,15 @@ export default function JourneyAvailability({ journey, onClose }: {
       </div>
       <p className="text-xs"><strong>{journey.category}:</strong> {journey.originLabel} → {journey.destinationLabel}</p>
       <p className="text-xs text-slate-600 dark:text-slate-300">
-        Nothing has been booked or paid for. Check each leg with its provider before paying for any part of the trip.
+        This check does not book or charge you. Approve and pay only on the provider’s booking page after verifying all required legs.
       </p>
       {!results && <p role={error ? "alert" : "status"} className="text-sm">{error || "Checking each leg…"}</p>}
       {error && <button className="text-xs underline" type="button" onClick={() => retry(attempt + 1)}>Try again</button>}
       {results && (
         <>
+          {results.some(r => r.status !== "no_reservation") && <p className="text-xs rounded-lg bg-amber-50 dark:bg-slate-800 p-2">
+            TravelOne can’t book this journey for you yet. The provider links below are for checking and booking individual legs.
+          </p>}
           <p role="status" className="text-sm font-semibold">
             {results.every(r => r.status === "no_reservation")
               ? "No reservations are required for these legs."
