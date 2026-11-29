@@ -272,7 +272,7 @@ export function executeReadOnlyAiTool(
     data: {
       tool: toolName,
       adapter: SandboxTransportAdapter.name,
-      verifyHelperReady: Boolean(verifyJourneyQuote && evaluateConnectionDisruption),
+      verifyHelperReady: typeof verifyJourneyQuote === "function" && typeof evaluateConnectionDisruption === "function",
     },
   };
 }

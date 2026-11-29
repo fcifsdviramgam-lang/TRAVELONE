@@ -3,8 +3,11 @@ function toIcsUtc(date: Date): string {
 }
 
 function escapeIcs(text: string): string {
-  return text.replace(/\/g, "\\").replace(/;/g, "\;").replace(/,/g, "\,").replace(/
-/g, "\n");
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
 }
 
 export function generateJourneyIcsCalendar(params: {
@@ -51,7 +54,5 @@ export function generateJourneyIcsCalendar(params: {
   }
 
   lines.push("END:VCALENDAR");
-  return lines.join("
-") + "
-";
+  return lines.join("\r\n") + "\r\n";
 }

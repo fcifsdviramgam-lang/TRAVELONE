@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import type { ZodType } from "zod";
+import type { ZodTypeAny, z } from "zod";
 
-export async function parseJsonBody<T>(
+export async function parseJsonBody<T extends ZodTypeAny>(
   req: Request,
-  schema: ZodType<T>
-): Promise<{ data: T; error: null } | { data: null; error: NextResponse }> {
+  schema: T
+): Promise<{ data: z.infer<T>; error: null } | { data: null; error: NextResponse }> {
   let raw: unknown;
   try {
     raw = await req.json();

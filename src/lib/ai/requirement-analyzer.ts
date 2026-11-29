@@ -107,15 +107,15 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   // Date parsing (ISO, DD/MM/YYYY, today/aaj, tomorrow/kal, day of week)
   const tomorrowDate = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
   const todayDate = new Date().toISOString().slice(0, 10);
-  const isoDateMatch = clean.match(/(202\d-\d{2}-\d{2})/);
-  const dmyMatch = clean.match(/(\d{2})\/(\d{2})\/(202\d)/);
-  const weekdayMatch = lower.match(/(sunday|monday|tuesday|wednesday|thursday|friday|saturday)/);
+  const isoDateMatch = clean.match(/\b(202\d-\d{2}-\d{2})\b/);
+  const dmyMatch = clean.match(/\b(\d{2})\/(\d{2})\/(202\d)\b/);
+  const weekdayMatch = lower.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
 
   let departureDate = tomorrowDate;
   if (isoDateMatch) departureDate = isoDateMatch[1];
   else if (dmyMatch) departureDate = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
   else if (weekdayMatch) departureDate = resolveNextWeekday(weekdayMatch[1]);
-  else if (/today|aaj|आज|આજે/i.test(lower)) departureDate = todayDate;
+  else if (/\btoday|aaj|आज|આજે\b/i.test(lower)) departureDate = todayDate;
   else if (lower.includes("day after") || lower.includes("parso")) {
     departureDate = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
   }
@@ -149,7 +149,7 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
       ? new Date(Date.parse(departureDate) + 2 * 86400_000).toISOString().slice(0, 10)
       : null;
 
-  const paxNumMatch = clean.match(/(\d+)\s*(?:passengers|people|persons|adults|travelers|log)/i);
+  const paxNumMatch = clean.match(/\b(\d+)\s*(?:passengers|people|persons|adults|travelers|log)\b/i);
   const isFamily = lower.includes("family");
   const isElderly = /elderly|senior|parents|grandparents/i.test(lower);
 
@@ -165,13 +165,13 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
 
   const preferredModes: TransportMode[] = [];
   const avoidModes: TransportMode[] = [];
-  if (/(?:avoid|no|without)\s+flight/i.test(lower)) avoidModes.push("flight");
-  else if (/flight|fly/i.test(lower)) preferredModes.push("flight");
-  if (/train|railway|rail/i.test(lower)) preferredModes.push("train");
-  if (/bus|volvo|sleeper/i.test(lower)) preferredModes.push("private_bus");
-  if (/cab|taxi/i.test(lower)) preferredModes.push("cab");
+  if (/\b(?:avoid|no|without)\s+flight/i.test(lower)) avoidModes.push("flight");
+  else if (/\bflight|fly\b/i.test(lower)) preferredModes.push("flight");
+  if (/\btrain|railway|rail\b/i.test(lower)) preferredModes.push("train");
+  if (/\bbus|volvo|sleeper\b/i.test(lower)) preferredModes.push("private_bus");
+  if (/\bcab|taxi\b/i.test(lower)) preferredModes.push("cab");
 
-  const preferAc = /ac|air\s*condition/i.test(lower);
+  const preferAc = /\bac\b|air\s*condition/i.test(lower);
   const preferredClass = lower.includes("1a")
     ? "1A First AC"
     : lower.includes("2a")
@@ -196,7 +196,7 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
 
   const foodPreference = lower.includes("jain")
     ? "Jain Meal"
-    : /veg|vegetarian/i.test(lower)
+    : /\bveg|vegetarian\b/i.test(lower)
     ? "Vegetarian"
     : null;
 

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 
 export async function createNotification(params: {
   userId: string;
-  type: "approval" | "trip" | "system";
+  type: "approval" | "trip" | "system" | "support";
   title: string;
   message: string;
   linkUrl?: string;

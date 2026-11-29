@@ -184,7 +184,6 @@ export function runDijkstraTransitPath(params: {
   while (queue.length > 0) {
     queue.sort((a, b) => a.weight - b.weight);
     const cur = queue.shift()!;
-    if (bestResult && cur.weight >= bestResult.weight) break;
 
     if (cur.node === params.destKey) {
       bestResult = cur;
