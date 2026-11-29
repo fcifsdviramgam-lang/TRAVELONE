@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { RideProviderHandoff } from "@/components/RideProviderHandoff";
 import {
   Sparkles,
   Search,
@@ -896,6 +897,7 @@ export default function AutonomousBookingPage() {
                             )}
                             <span className="font-bold tabular-nums">{formatINR(seg.fareInr)}</span>
                           </div>
+                          <RideProviderHandoff {...seg} />
                         </div>
                       ))}
                     </div>

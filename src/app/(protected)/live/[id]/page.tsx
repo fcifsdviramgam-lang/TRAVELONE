@@ -3,6 +3,8 @@
 import { useUiFeedback } from "@/components/UiFeedback";
 import React, { useEffect, useState, use } from "react";
 import Link from "next/link";
+import { showTrackedRideHandoff } from "@/lib/providers/ride-handoff";
+import { RideProviderHandoff } from "@/components/RideProviderHandoff";
 import {
   ArrowLeft,
   Radio,
@@ -296,7 +298,7 @@ export default function LiveBookingDetailPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {s.externalBookingUrl && (
+              {!showTrackedRideHandoff(s) && s.externalBookingUrl && (
                 <a
                   href={s.externalBookingUrl}
                   target="_blank"
@@ -323,6 +325,7 @@ export default function LiveBookingDetailPage({
                 </button>
               )}
             </div>
+            {showTrackedRideHandoff(s) && <RideProviderHandoff {...s} />}
           </div>
         ))}
       </div>
