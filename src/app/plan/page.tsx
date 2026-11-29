@@ -2,6 +2,8 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { rideProvidersFor } from "@/lib/providers/ride-handoff";
+import { RideProviderHandoff } from "@/components/RideProviderHandoff";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Compass,
@@ -941,7 +943,8 @@ function PlannerInner() {
                           {s.providerName} • {formatTimeIST(s.scheduledDepartAt)} –{" "}
                           {formatTimeIST(s.scheduledArriveAt)} ({formatMins(s.durationMin)})
                         </p>
-                        {s.externalBookingUrl && (
+                        <RideProviderHandoff {...s} />
+                        {!rideProvidersFor(s.mode).length && s.externalBookingUrl && (
                           <a
                             href={s.externalBookingUrl}
                             target="_blank"
