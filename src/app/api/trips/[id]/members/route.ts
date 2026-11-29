@@ -1,4 +1,6 @@
+import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
@@ -13,6 +15,9 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const modErr = await assertModuleEnabled("trips");
+  if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "trips:edit")) {
@@ -28,11 +33,8 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = createMemberSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Valid traveler name is required" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, createMemberSchema);
+  if (parsed.error) return parsed.error;
 
   const member = await prisma.tripMember.create({
     data: {

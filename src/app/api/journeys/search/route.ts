@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { planMultimodalJourneys, planMultimodalJourneysDetailed, type PartnerRouteFeed } from "@/lib/routing/engine";
 import { INDIAN_HUBS, findNearestHubByCoords, resolveHub } from "@/lib/providers/hubs";
 import { fetchDestinationWeather } from "@/lib/weather";
+import { signJourneyQuote } from "@/lib/booking/quote-signature";
 import type { TransportMode } from "@/lib/providers/types";
 
 const searchSchema = z.object({
@@ -116,7 +117,7 @@ export async function POST(req: Request) {
     };
 
     const detailed = planMultimodalJourneysDetailed(baseReq, partnerFeed);
-    const journeys = detailed.journeys;
+    const journeys = detailed.journeys.map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) }));
 
     // Round-trip return journeys
     const returnJourneys =
@@ -134,7 +135,7 @@ export async function POST(req: Request) {
               departureTime: d.returnTime || "17:00",
             },
             partnerFeed
-          ).slice(0, 4)
+          ).slice(0, 4).map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) }))
         : [];
 
     // Multi-city extra legs
@@ -154,7 +155,7 @@ export async function POST(req: Request) {
                 departureTime: stop.departureTime,
               },
               partnerFeed
-            ).slice(0, 3),
+            ).slice(0, 3).map((j) => ({ ...j, quoteToken: signJourneyQuote(j.segments) })),
           }))
         : [];
 

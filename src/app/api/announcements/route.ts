@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
@@ -40,11 +41,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Admin role required" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = createSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid announcement payload" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, createSchema);
+  if (parsed.error) return parsed.error;
 
   const created = await prisma.announcement.create({
     data: {

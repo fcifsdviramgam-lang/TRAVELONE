@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { randomTokenHex, sha256Hex } from "@/lib/crypto";
@@ -18,11 +19,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = await req.json();
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Please enter a valid email address." }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, schema);
+  if (parsed.error) return parsed.error;
 
   const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
   let devResetUrl: string | undefined;
@@ -37,7 +35,7 @@ export async function POST(req: Request) {
       data: { resetTokenHash: tokenHash, resetTokenExpiry: expiry },
     });
 
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000";
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const resetUrl = `${baseUrl.replace(/\/$/, "")}/reset-password?token=${rawToken}`;
     const delivery = await sendPasswordResetEmail({
       to: user.email,

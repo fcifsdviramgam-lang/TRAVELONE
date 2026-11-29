@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, isElevatedRole } from "@/lib/auth";
@@ -38,14 +39,8 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
-  const parsed = createTicketSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid support ticket" },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(req, createTicketSchema);
+  if (parsed.error) return parsed.error;
 
   const ticket = await prisma.supportTicket.create({
     data: {

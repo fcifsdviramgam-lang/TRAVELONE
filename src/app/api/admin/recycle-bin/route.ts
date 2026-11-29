@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
+import { parseJsonBody } from "@/lib/http";
 
 const restoreSchema = z.object({
   entityType: z.enum(["trip", "expense"]),
@@ -60,44 +61,49 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Admin role required" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = restoreSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid restore request" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, restoreSchema);
+  if (parsed.error) return parsed.error;
 
   if (parsed.data.entityType === "trip") {
-    const trip = await prisma.trip.update({
-      where: { id: parsed.data.id },
+    const res = await prisma.trip.updateMany({
+      where: { id: parsed.data.id, deletedAt: { not: null } },
       data: { deletedAt: null },
     });
+    if (res.count === 0) {
+      return NextResponse.json({ error: "Trip is not in the Recycle Bin." }, { status: 409 });
+    }
     await logAudit({
       actorId: user.id,
       action: "RESTORE",
       entityType: "Trip",
-      entityId: trip.id,
-      summary: `Restored trip ${trip.recordCode} from Recycle Bin`,
+      entityId: parsed.data.id,
+      summary: `Restored trip ${parsed.data.id} from Recycle Bin`,
     });
   } else {
-    const exp = await prisma.$transaction(async (tx) => {
-      const restored = await tx.expense.update({
-        where: { id: parsed.data.id },
+    const restoredExpense = await prisma.$transaction(async (tx) => {
+      const res = await tx.expense.updateMany({
+        where: { id: parsed.data.id, deletedAt: { not: null } },
         data: { deletedAt: null },
       });
-      if (restored.tripId) {
+      if (res.count === 0) return null;
+      const exp = await tx.expense.findUnique({ where: { id: parsed.data.id } });
+      if (exp?.tripId) {
         await tx.trip.update({
-          where: { id: restored.tripId },
-          data: { actualSpendInr: { increment: Number(restored.amountInr) } },
+          where: { id: exp.tripId },
+          data: { actualSpendInr: { increment: Number(exp.amountInr) } },
         });
       }
-      return restored;
+      return exp;
     });
+    if (!restoredExpense) {
+      return NextResponse.json({ error: "Expense is not in the Recycle Bin." }, { status: 409 });
+    }
     await logAudit({
       actorId: user.id,
       action: "RESTORE",
       entityType: "Expense",
-      entityId: exp.id,
-      summary: `Restored expense ${exp.recordCode} from Recycle Bin`,
+      entityId: restoredExpense.id,
+      summary: `Restored expense ${restoredExpense.recordCode} from Recycle Bin`,
     });
   }
 

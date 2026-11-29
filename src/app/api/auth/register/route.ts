@@ -41,27 +41,53 @@ export async function POST(req: Request) {
       );
     }
 
-    const userCount = await prisma.user.count();
-    const role = userCount === 0 ? "super_admin" : "employee";
     const passwordHash = await bcrypt.hash(password, 12);
-
-    const user = await prisma.user.create({
-      data: {
-        fullName,
-        email,
-        passwordHash,
-        role,
-        department: department?.trim() || "General",
-        lastLoginAt: new Date(),
-      },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        role: true,
-        department: true,
-        preferredLang: true,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const existingAdmin = await tx.user.findFirst({
+        where: { role: "super_admin" },
+        select: { id: true },
+      });
+      const created = await tx.user.create({
+        data: {
+          fullName,
+          email,
+          passwordHash,
+          role: existingAdmin ? "employee" : "super_admin",
+          department: department?.trim() || "General",
+          lastLoginAt: new Date(),
+        },
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          department: true,
+          preferredLang: true,
+        },
+      });
+      // Resolve concurrent first-signup race deterministically (only earliest super_admin keeps role)
+      if (created.role === "super_admin") {
+        const earliest = await tx.user.findFirst({
+          where: { role: "super_admin" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
+        if (earliest && earliest.id !== created.id) {
+          return tx.user.update({
+            where: { id: created.id },
+            data: { role: "employee" },
+            select: {
+              id: true,
+              email: true,
+              fullName: true,
+              role: true,
+              department: true,
+              preferredLang: true,
+            },
+          });
+        }
+      }
+      return created;
     });
 
     const token = await createSessionForUser(user.id, user.role, req.headers.get("user-agent"));

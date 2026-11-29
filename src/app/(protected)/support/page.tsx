@@ -88,7 +88,7 @@ export default function SupportPage() {
 
       <form
         onSubmit={submitTicket}
-        className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
+        className="p-5 cos-card space-y-4"
       >
         <h2 className="font-semibold text-sm">Raise a New Support Request</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -97,12 +97,12 @@ export default function SupportPage() {
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="Brief subject..."
-            className="sm:col-span-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="sm:col-span-1 px-3 py-2 cos-input text-sm"
           />
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="General">General</option>
             <option value="Booking">Booking / Itinerary</option>
@@ -113,7 +113,7 @@ export default function SupportPage() {
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="low">Low Priority</option>
             <option value="medium">Medium Priority</option>
@@ -126,11 +126,11 @@ export default function SupportPage() {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Describe your issue or request clearly..."
-          className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+          className="w-full px-3 py-2 cos-input text-sm"
         />
         <button
           type="submit"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+          className="cos-btn-primary px-4 py-2 text-sm font-medium"
         >
           <Send className="w-4 h-4" /> Submit Ticket
         </button>
@@ -144,7 +144,7 @@ export default function SupportPage() {
           tickets.map((t) => (
             <div
               key={t.id}
-              className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5"
+              className="p-4 cos-card space-y-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -175,7 +175,7 @@ export default function SupportPage() {
                     value={replyDrafts[t.id] ?? t.adminReply ?? ""}
                     onChange={(e) => setReplyDrafts({ ...replyDrafts, [t.id]: e.target.value })}
                     placeholder="Write admin reply..."
-                    className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 cos-input text-xs"
                   />
                   <button
                     onClick={() => updateTicket(t.id, "in_progress")}

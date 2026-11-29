@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   XCircle,
   PhoneCall,
+  CalendarPlus,
+  CloudSun,
 } from "lucide-react";
 import { formatINR, formatDateIST } from "@/lib/format";
 import { TRANSPORT_MODES, type TransportMode } from "@/lib/providers/types";
@@ -81,6 +83,8 @@ export default function LiveBookingDetailPage({
   const [assessment, setAssessment] = useState<ConnectionRiskAssessment | null>(null);
   const [checkingDelay, setCheckingDelay] = useState(false);
   const [shareMsg, setShareMsg] = useState("");
+  const [liveWeather, setLiveWeather] = useState<{ city: string; temperatureC: number | null; condition: string; advisory: string } | null>(null);
+  const [proactiveMsg, setProactiveMsg] = useState<string | null>(null);
 
   const loadBooking = async () => {
     const res = await fetch(`/api/bookings/${id}`);
@@ -90,6 +94,13 @@ export default function LiveBookingDetailPage({
     }
     const data = await res.json();
     setBooking(data.booking);
+    fetch(`/api/trips/${id}/live-status`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((ls) => {
+        if (ls?.weather) setLiveWeather(ls.weather);
+        if (ls?.proactivePrompt) setProactiveMsg(ls.proactivePrompt);
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -188,13 +199,19 @@ export default function LiveBookingDetailPage({
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => createShareLink(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium"
+              className="inline-flex items-center gap-1.5 px-3 py-2 cos-input text-xs font-medium"
             >
               <Share2 className="w-3.5 h-3.5" /> Share w/ Family (24h)
             </button>
+            <a
+              href={`/api/bookings/${booking.id}/tickets?format=ics`}
+              className="cos-btn-secondary px-3 py-2 text-xs"
+            >
+              <CalendarPlus className="w-3.5 h-3.5" /> Calendar (.ics)
+            </a>
             <Link
               href={`/live/${booking.id}/invoice`}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium"
+              className="cos-btn-secondary px-3 py-2 text-xs"
             >
               GST Invoice / Print
             </Link>
@@ -219,6 +236,20 @@ export default function LiveBookingDetailPage({
         </div>
       )}
 
+      {liveWeather && liveWeather.temperatureC !== null && (
+        <div className="px-4 py-2.5 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2">
+          <CloudSun className="w-4 h-4 text-[#0066FF] shrink-0" />
+          <span>
+            <strong>{liveWeather.city} Live Weather:</strong> {liveWeather.temperatureC}°C •{" "}
+            {liveWeather.condition} — {liveWeather.advisory}
+          </span>
+        </div>
+      )}
+      {proactiveMsg && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 text-xs text-amber-900 dark:text-amber-200">
+          <strong>TravelOne AI Live Assistant:</strong> {proactiveMsg}
+        </div>
+      )}
       {booking.disruptionAlert && (
         <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -227,7 +258,7 @@ export default function LiveBookingDetailPage({
       )}
 
       {/* Segment Progress Cards */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+      <div className="p-5 cos-card space-y-3">
         <h2 className="font-semibold text-sm">Connected Journey Segments</h2>
         {booking.segments.map((s) => (
           <div
@@ -313,7 +344,7 @@ export default function LiveBookingDetailPage({
             <select
               value={delaySegOrder}
               onChange={(e) => setDelaySegOrder(Number(e.target.value))}
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             >
               {booking.segments.map((s) => (
                 <option key={s.id} value={s.segmentOrder}>
@@ -330,7 +361,7 @@ export default function LiveBookingDetailPage({
               max={600}
               value={delayMin}
               onChange={(e) => setDelayMin(e.target.value)}
-              className="w-28 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="w-28 px-3 py-2 cos-input"
             />
           </div>
           <button
@@ -380,7 +411,7 @@ export default function LiveBookingDetailPage({
                         href={`/plan?origin=${encodeURIComponent(
                           booking.segments[0]?.toName || booking.originAddress
                         )}&destination=${encodeURIComponent(booking.destinationAddress)}&replaceBooking=${booking.bookingCode}`}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-medium"
+                        className="px-3 py-1.5 cos-btn-primary font-medium"
                       >
                         Review &amp; Approve
                       </Link>
@@ -395,7 +426,7 @@ export default function LiveBookingDetailPage({
 
       {/* Payment Receipt & Emergency Contacts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-5 cos-card space-y-2">
           <h3 className="font-semibold text-sm">Payment &amp; GST Receipt</h3>
           <div className="flex justify-between">
             <span>Segment Subtotal</span>
@@ -423,7 +454,7 @@ export default function LiveBookingDetailPage({
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="p-5 cos-card space-y-2">
           <h3 className="font-semibold text-sm flex items-center gap-1.5">
             <PhoneCall className="w-4 h-4 text-red-600" /> India Emergency &amp; Travel Helplines
           </h3>

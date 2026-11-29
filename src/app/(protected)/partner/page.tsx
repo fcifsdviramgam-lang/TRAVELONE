@@ -165,7 +165,7 @@ export default function PartnerPortalPage() {
       {!data.partner ? (
         <form
           onSubmit={registerPartner}
-          className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-2xl space-y-4"
+          className="p-5 cos-card max-w-2xl space-y-4"
         >
           <h2 className="font-semibold text-sm">Partner Business Onboarding Application</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
@@ -174,12 +174,12 @@ export default function PartnerPortalPage() {
               value={bizForm.businessName}
               onChange={(e) => setBizForm({ ...bizForm, businessName: e.target.value })}
               placeholder="Business / Fleet Name *"
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             />
             <select
               value={bizForm.operatorType}
               onChange={(e) => setBizForm({ ...bizForm, operatorType: e.target.value })}
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             >
               <option value="bus_operator">Private Bus Operator</option>
               <option value="cab_fleet">Intercity / Local Cab Fleet</option>
@@ -193,31 +193,31 @@ export default function PartnerPortalPage() {
               value={bizForm.city}
               onChange={(e) => setBizForm({ ...bizForm, city: e.target.value })}
               placeholder="Primary Operating City *"
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             />
             <input
               required
               value={bizForm.contactPhone}
               onChange={(e) => setBizForm({ ...bizForm, contactPhone: e.target.value })}
               placeholder="Dispatch Contact Phone *"
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             />
             <input
               value={bizForm.gstNumber}
               onChange={(e) => setBizForm({ ...bizForm, gstNumber: e.target.value })}
               placeholder="GSTIN (Optional)"
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             />
             <input
               value={bizForm.licenseNumber}
               onChange={(e) => setBizForm({ ...bizForm, licenseNumber: e.target.value })}
               placeholder="Permit / Operator License No."
-              className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-3 py-2 cos-input"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+            className="px-4 py-2 cos-btn-primary text-sm font-medium"
           >
             Submit Partner Application
           </button>
@@ -226,7 +226,7 @@ export default function PartnerPortalPage() {
         <div className="space-y-6">
           {/* Status & Earnings Summary */}
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Business &amp; Verification</p>
               <p className="font-bold mt-1">{data.partner.businessName}</p>
               <span
@@ -239,17 +239,17 @@ export default function PartnerPortalPage() {
                 {data.partner.approvalStatus}
               </span>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Fleet / Active Routes</p>
               <p className="text-xl font-bold mt-1">
                 {data.partner.vehicles.length} / {data.partner.routes.length}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Gross Bookings</p>
               <p className="text-xl font-bold mt-1">{formatINR(data.grossInr)}</p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">
                 Net Settlement (after {data.partner.commissionPct}% fee)
               </p>
@@ -261,7 +261,7 @@ export default function PartnerPortalPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Manage Routes */}
-            <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="p-5 cos-card space-y-4">
               <h2 className="font-semibold text-sm flex items-center gap-2">
                 <Plus className="w-4 h-4 text-blue-600" /> Publish Route &amp; Fare
               </h2>
@@ -269,7 +269,7 @@ export default function PartnerPortalPage() {
                 <select
                   value={routeForm.mode}
                   onChange={(e) => setRouteForm({ ...routeForm, mode: e.target.value })}
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 >
                   <option value="private_bus">Private Bus</option>
                   <option value="cab">Intercity Cab</option>
@@ -281,21 +281,21 @@ export default function PartnerPortalPage() {
                   type="time"
                   value={routeForm.departureTime}
                   onChange={(e) => setRouteForm({ ...routeForm, departureTime: e.target.value })}
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   required
                   value={routeForm.originCity}
                   onChange={(e) => setRouteForm({ ...routeForm, originCity: e.target.value })}
                   placeholder="Origin City"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   required
                   value={routeForm.destCity}
                   onChange={(e) => setRouteForm({ ...routeForm, destCity: e.target.value })}
                   placeholder="Destination City"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   type="number"
@@ -303,7 +303,7 @@ export default function PartnerPortalPage() {
                   value={routeForm.durationMin}
                   onChange={(e) => setRouteForm({ ...routeForm, durationMin: e.target.value })}
                   placeholder="Duration (min)"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   type="number"
@@ -311,11 +311,11 @@ export default function PartnerPortalPage() {
                   value={routeForm.fareInr}
                   onChange={(e) => setRouteForm({ ...routeForm, fareInr: e.target.value })}
                   placeholder="Fare (₹)"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <button
                   type="submit"
-                  className="col-span-2 py-2 rounded-lg bg-blue-600 text-white font-semibold"
+                  className="col-span-2 py-2 cos-btn-primary font-semibold"
                 >
                   Publish Partner Route
                 </button>
@@ -334,7 +334,7 @@ export default function PartnerPortalPage() {
             </div>
 
             {/* Manage Vehicles & Drivers */}
-            <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="p-5 cos-card space-y-4">
               <h2 className="font-semibold text-sm flex items-center gap-2">
                 <Bus className="w-4 h-4 text-blue-600" /> Register Vehicle &amp; Driver
               </h2>
@@ -344,28 +344,28 @@ export default function PartnerPortalPage() {
                   value={vehForm.vehicleNumber}
                   onChange={(e) => setVehForm({ ...vehForm, vehicleNumber: e.target.value })}
                   placeholder="Reg No. (GJ-02-XX-1234)"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   required
                   value={vehForm.vehicleType}
                   onChange={(e) => setVehForm({ ...vehForm, vehicleType: e.target.value })}
                   placeholder="Vehicle Type"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   required
                   value={vehForm.driverName}
                   onChange={(e) => setVehForm({ ...vehForm, driverName: e.target.value })}
                   placeholder="Driver Full Name"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <input
                   required
                   value={vehForm.driverPhone}
                   onChange={(e) => setVehForm({ ...vehForm, driverPhone: e.target.value })}
                   placeholder="Driver Mobile"
-                  className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  className="px-2.5 py-2 cos-input"
                 />
                 <button
                   type="submit"
@@ -389,7 +389,7 @@ export default function PartnerPortalPage() {
           </div>
 
           {/* Incoming Partner Bookings */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="p-5 cos-card space-y-3">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <IndianRupee className="w-4 h-4 text-emerald-600" /> Incoming Bookings ({data.incomingSegments.length})
             </h2>

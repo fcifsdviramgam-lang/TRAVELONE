@@ -1,7 +1,7 @@
-import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { assertModuleEnabled } from "@/lib/module-guard";
 import {
   validateUploadFile,
   saveUploadedFile,
@@ -15,6 +15,7 @@ export async function POST(
 ) {
   const modErr = await assertModuleEnabled("documents");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "documents:create")) {
@@ -42,7 +43,7 @@ export async function POST(
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const storageKey = await saveUploadedFile(file.name, buffer);
+  const storageKey = await saveUploadedFile(file.name, buffer, file.type || "application/octet-stream");
   const extracted = await extractDocumentText(file.name, file.type, buffer);
   const nextVersion = existing.currentVersion + 1;
 

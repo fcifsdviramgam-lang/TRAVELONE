@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -23,14 +24,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = await req.json();
-  const parsed = reqSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid mobile number" },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(req, reqSchema);
+  if (parsed.error) return parsed.error;
 
   const normalizedPhone = parsed.data.phone;
   const otp = String(crypto.randomInt(100000, 999999));

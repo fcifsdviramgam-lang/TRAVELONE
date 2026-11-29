@@ -1,8 +1,8 @@
-import { assertModuleEnabled } from "@/lib/module-guard";
 import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { assertModuleEnabled } from "@/lib/module-guard";
 import { readUploadedFile } from "@/lib/storage";
 import { isSupportedImageMime, runVisionOcr } from "@/lib/ocr";
 import { getAppSettings } from "@/lib/settings";
@@ -14,6 +14,7 @@ export async function POST(
 ) {
   const modErr = await assertModuleEnabled("documents");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "documents:create")) {

@@ -53,7 +53,7 @@ export default function LiveBookingsListPage() {
         </div>
         <Link
           href="/plan"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+          className="cos-btn-primary px-4 py-2 text-sm font-medium"
         >
           <Plus className="w-4 h-4" /> Plan &amp; Book Journey
         </Link>
@@ -63,13 +63,13 @@ export default function LiveBookingsListPage() {
       {loading ? (
         <div className="h-32 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse" />
       ) : !bookings.length ? (
-        <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
+        <div className="p-8 cos-card text-center space-y-3">
           <p className="text-sm text-slate-500">
             You have no multimodal bookings yet. Search a door-to-door route in Journey Planner to book and track it live.
           </p>
           <Link
             href="/plan"
-            className="inline-block px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium"
+            className="inline-block px-4 py-2 cos-btn-primary text-sm font-medium"
           >
             Open Journey Planner
           </Link>
@@ -80,7 +80,7 @@ export default function LiveBookingsListPage() {
             <Link
               key={b.id}
               href={`/live/${b.id}`}
-              className="block p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 transition-colors"
+              className="block p-4 cos-card hover:border-blue-500 transition-colors"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-1">

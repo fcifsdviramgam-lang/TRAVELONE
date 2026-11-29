@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
@@ -57,11 +58,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Manager or Admin role required" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = decideSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid approval payload" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, decideSchema);
+  if (parsed.error) return parsed.error;
 
   const { entityType, id, decision, remarks } = parsed.data;
 

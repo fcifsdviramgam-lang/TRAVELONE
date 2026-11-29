@@ -47,11 +47,19 @@ export async function GET(req: Request) {
       : {}),
   };
 
-  const trips = await prisma.trip.findMany({
-    where,
-    include: { owner: { select: { fullName: true } } },
-    orderBy: { createdAt: "desc" },
-  });
+  const page = Math.max(1, Number(searchParams.get("page") || 1));
+  const limit = Math.min(200, Math.max(1, Number(searchParams.get("limit") || 100)));
+
+  const [total, trips] = await Promise.all([
+    prisma.trip.count({ where }),
+    prisma.trip.findMany({
+      where,
+      include: { owner: { select: { fullName: true } } },
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
 
   return NextResponse.json({
     trips: trips.map((t) => ({
@@ -59,6 +67,7 @@ export async function GET(req: Request) {
       budgetInr: Number(t.budgetInr),
       actualSpendInr: Number(t.actualSpendInr),
     })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   });
 }
 

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -5,6 +6,7 @@ import { getCurrentUser, isElevatedRole } from "@/lib/auth";
 import { generateRecordCode } from "@/lib/format";
 import { runBookingSaga } from "@/lib/booking/saga";
 import { strictSegmentSchema } from "@/lib/booking/validation";
+import { verifyJourneyQuote } from "@/lib/booking/quote-signature";
 import { calculatePromoDiscount, executePaymentCapture } from "@/lib/payments/gateway";
 import { logAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications";
@@ -20,6 +22,7 @@ const bookingSchema = z.object({
   paymentMethod: z.enum(["upi", "card", "netbanking", "wallet"]).default("upi"),
   promoCode: z.string().max(40).optional(),
   idempotencyKey: z.string().min(8).max(80).optional(),
+  quoteToken: z.string().min(10).max(200).optional(),
   simulateFailSegmentOrder: z.number().int().min(1).max(20).optional(),
   passengers: z
     .array(
@@ -34,12 +37,13 @@ const bookingSchema = z.object({
   segments: z.array(strictSegmentSchema).min(1).max(12),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const mineOnly = new URL(req.url).searchParams.get("mine") === "true";
   const bookings = await prisma.booking.findMany({
-    where: isElevatedRole(user.role) ? {} : { userId: user.id },
+    where: mineOnly || !isElevatedRole(user.role) ? { userId: user.id } : {},
     include: {
       segments: { orderBy: { segmentOrder: "asc" } },
       payments: { orderBy: { createdAt: "desc" } },
@@ -111,6 +115,18 @@ export async function POST(req: Request) {
         },
         duplicatePrevented: true,
       });
+    }
+
+    // 1b. Verify HMAC-signed search quote for non-partner segments so fares cannot be tampered
+    const hasDemoSegments = d.segments.some((s) => !s.partnerRouteId);
+    if (hasDemoSegments) {
+      const qCheck = verifyJourneyQuote(d.segments, d.quoteToken);
+      if (!qCheck.valid) {
+        return NextResponse.json(
+          { error: qCheck.reason || "Invalid fare quote. Please search again." },
+          { status: 400 }
+        );
+      }
     }
 
     // 2. Server-side Partner fare & seat verification + atomic seat reservation
@@ -233,6 +249,19 @@ export async function POST(req: Request) {
       method: d.paymentMethod,
       idempotencyKey: idemKey,
     });
+    if (payRes.status === "created") {
+      return NextResponse.json(
+        {
+          requiresClientCheckout: true,
+          gateway: payRes.gateway,
+          gatewayOrderId: payRes.gatewayOrderId,
+          clientSecretOrKey: payRes.clientSecretOrKey,
+          amountInr: totalPayableInr,
+          message: "Live payment order created; complete payment verification before booking executes.",
+        },
+        { status: 202 }
+      );
+    }
     if (payRes.status !== "captured") {
       throw new Error("PAYMENT_FAILED: Payment authorization failed.");
     }
@@ -277,7 +306,7 @@ export async function POST(req: Request) {
         journeyCategory: d.journeyCategory,
         connectionType: d.connectionType,
         passengerCount: paxCount,
-        passengersJson: d.passengers,
+        passengersJson: d.passengers as unknown as Prisma.InputJsonValue,
         subtotalInr,
         taxesAndFeesInr,
         discountInr: isPartialFailure ? 0 : discountInr,
@@ -286,7 +315,14 @@ export async function POST(req: Request) {
         totalDurationMin: d.totalDurationMin,
         totalCarbonKg: d.totalCarbonKg,
         status: isPartialFailure ? "partial_failure" : "confirmed",
+        lifecycleState: isPartialFailure ? "REFUNDED" : "BOOKING_CONFIRMED",
         disruptionAlert: isPartialFailure ? saga.summary : null,
+        events: {
+          create: {
+            lifecycleState: isPartialFailure ? "REFUNDED" : "BOOKING_CONFIRMED",
+            stageMessage: saga.summary,
+          },
+        },
         idempotencyKey: idemKey,
         segments: {
           create: verifiedSegments.map((s) => {

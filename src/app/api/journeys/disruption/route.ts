@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, isElevatedRole } from "@/lib/auth";
@@ -16,11 +17,8 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
-  const parsed = disruptionSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid disruption payload" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, disruptionSchema);
+  if (parsed.error) return parsed.error;
 
   const booking = await prisma.booking.findUnique({
     where: { id: parsed.data.bookingId },

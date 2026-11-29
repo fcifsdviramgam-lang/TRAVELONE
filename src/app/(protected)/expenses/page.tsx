@@ -224,7 +224,7 @@ export default function ExpensesPage() {
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => setShowImport(!showImport)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium"
+            className="inline-flex items-center gap-2 px-3.5 py-2 cos-input text-sm font-medium"
           >
             <Upload className="w-4 h-4" /> Bulk CSV Import
           </button>
@@ -263,7 +263,7 @@ export default function ExpensesPage() {
               </p>
               <button
                 onClick={submitBulkImport}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+                className="px-4 py-1.5 cos-btn-primary text-xs font-medium"
               >
                 Import {importRows.length} Rows Now
               </button>
@@ -276,7 +276,7 @@ export default function ExpensesPage() {
       {/* Add Expense Form */}
       <form
         onSubmit={handleAdd}
-        className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
+        className="p-5 cos-card space-y-4"
       >
         <h2 className="font-semibold flex items-center gap-2">
           <Plus className="w-4 h-4 text-blue-600" /> Log New Expense
@@ -286,7 +286,7 @@ export default function ExpensesPage() {
           <select
             value={form.tripId}
             onChange={(e) => setForm({ ...form, tripId: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="">No linked trip</option>
             {trips.map((t) => (
@@ -299,7 +299,7 @@ export default function ExpensesPage() {
           <select
             value={form.category}
             onChange={(e) => setForm({ ...form, category: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="Transport">Transport (Train/Flight/Bus)</option>
             <option value="Local Ride">Local Ride (Uber/Ola/Rapido)</option>
@@ -313,7 +313,7 @@ export default function ExpensesPage() {
             required
             value={form.expenseDate}
             onChange={(e) => setForm({ ...form, expenseDate: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
@@ -324,7 +324,7 @@ export default function ExpensesPage() {
             value={form.amountInr}
             onChange={(e) => setForm({ ...form, amountInr: e.target.value })}
             placeholder="Amount (₹)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
@@ -332,7 +332,7 @@ export default function ExpensesPage() {
             value={form.vendorName}
             onChange={(e) => setForm({ ...form, vendorName: e.target.value })}
             placeholder="Vendor (IRCTC / Uber)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
@@ -340,12 +340,12 @@ export default function ExpensesPage() {
             value={form.paidByName}
             onChange={(e) => setForm({ ...form, paidByName: e.target.value })}
             placeholder="Paid By (for group split)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
         </div>
         <button
           type="submit"
-          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+          className="px-4 py-2 cos-btn-primary text-sm font-medium"
         >
           Add Expense
         </button>
@@ -379,7 +379,7 @@ export default function ExpensesPage() {
       )}
 
       {/* Expenses Table */}
-      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="cos-card overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
             <tr>

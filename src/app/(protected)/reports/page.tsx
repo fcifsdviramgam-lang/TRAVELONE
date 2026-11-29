@@ -132,7 +132,7 @@ export default function ReportsPage() {
           </button>
           <button
             onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium"
+            className="inline-flex items-center gap-2 px-3.5 py-2 cos-input text-sm font-medium"
           >
             <Printer className="w-4 h-4" /> Print A4 Statement
           </button>
@@ -141,14 +141,14 @@ export default function ReportsPage() {
 
       {loadError && <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">{loadError}</div>}
       {/* Date Range Filters */}
-      <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-wrap items-end gap-3 no-print">
+      <div className="p-4 cos-card flex flex-wrap items-end gap-3 no-print">
         <div>
           <label className="block text-xs font-medium mb-1">From Date</label>
           <input
             type="date"
             value={from}
             onChange={(e) => setFrom(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-1.5 cos-input text-sm"
           />
         </div>
         <div>
@@ -157,12 +157,12 @@ export default function ReportsPage() {
             type="date"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-1.5 cos-input text-sm"
           />
         </div>
         <button
           onClick={loadReport}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+          className="cos-btn-primary px-4 py-2 text-sm font-medium"
         >
           <Filter className="w-4 h-4" /> Apply Filter
         </button>
@@ -170,19 +170,19 @@ export default function ReportsPage() {
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-4 cos-card">
           <p className="text-xs text-slate-500 uppercase">Trips in Range</p>
           <p className="text-xl font-bold mt-1">{data?.summary.tripCount ?? 0}</p>
         </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-4 cos-card">
           <p className="text-xs text-slate-500 uppercase">Total Budget</p>
           <p className="text-xl font-bold mt-1">{formatINR(data?.summary.totalBudget ?? 0)}</p>
         </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-4 cos-card">
           <p className="text-xs text-slate-500 uppercase">Actual Spend</p>
           <p className="text-xl font-bold mt-1">{formatINR(data?.summary.totalSpend ?? 0)}</p>
         </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-4 cos-card">
           <p className="text-xs text-slate-500 uppercase">Budget Variance</p>
           <p className="text-xl font-bold mt-1">{formatINR(data?.summary.variance ?? 0)}</p>
         </div>
@@ -190,7 +190,7 @@ export default function ReportsPage() {
 
       {/* Recharts Visualizations */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-5 cos-card">
           <h2 className="font-semibold text-sm mb-4">Trip Budget vs. Actual Spend (₹)</h2>
           {!data?.budgetVsActual.length ? (
             <p className="text-xs text-slate-500 py-12 text-center">No trip records in selected range.</p>
@@ -201,7 +201,7 @@ export default function ReportsPage() {
                   <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                   <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(v: number) => formatINR(v)} />
+                  <Tooltip formatter={(v) => formatINR(Number(Array.isArray(v) ? v[0] : v ?? 0))} />
                   <Legend />
                   <Bar dataKey="budget" name="Budget" fill="#94a3b8" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="actual" name="Actual Spend" fill="#1d4ed8" radius={[4, 4, 0, 0]} />
@@ -211,7 +211,7 @@ export default function ReportsPage() {
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-5 cos-card">
           <h2 className="font-semibold text-sm mb-4">Expense Distribution by Category</h2>
           {!data?.spendByCategory.length ? (
             <p className="text-xs text-slate-500 py-12 text-center">No expense records in selected range.</p>
@@ -232,7 +232,7 @@ export default function ReportsPage() {
                       <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(v: number) => formatINR(v)} />
+                  <Tooltip formatter={(v) => formatINR(Number(Array.isArray(v) ? v[0] : v ?? 0))} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -241,7 +241,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Monthly Spend Trend */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="p-5 cos-card">
         <h2 className="font-semibold text-sm mb-4">Monthly Spend Trend (₹)</h2>
         {!data?.monthlyTrend.length ? (
           <p className="text-xs text-slate-500 py-8 text-center">Add expenses across months to view trend curve.</p>
@@ -252,7 +252,7 @@ export default function ReportsPage() {
                 <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                 <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v: number) => formatINR(v)} />
+                <Tooltip formatter={(v) => formatINR(Number(Array.isArray(v) ? v[0] : v ?? 0))} />
                 <Area type="monotone" dataKey="spend" stroke="#1d4ed8" fill="#dbeafe" />
               </AreaChart>
             </ResponsiveContainer>
@@ -261,7 +261,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Statement Table */}
-      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="cos-card overflow-x-auto">
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 font-semibold text-sm">
           Itemized Expense Ledger ({data?.expenses.length ?? 0} Records)
         </div>

@@ -1,5 +1,6 @@
 import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
@@ -53,11 +54,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = await req.json();
-  const parsed = chatSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Message is required" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, chatSchema);
+  if (parsed.error) return parsed.error;
 
   const settings = await getAppSettings();
   const monthStart = new Date();

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { authenticator } from "otplib";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -26,11 +27,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = await req.json();
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, schema);
+  if (parsed.error) return parsed.error;
 
   const tokenToVerify =
     parsed.data.challengeToken || (await getAndClearPendingTwoFactorCookie());

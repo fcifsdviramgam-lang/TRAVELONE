@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, canAssignRole, type UserRole } from "@/lib/auth";
@@ -49,11 +50,8 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Admin role required" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = updateUserSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, updateUserSchema);
+  if (parsed.error) return parsed.error;
 
   const { userId, role, isActive } = parsed.data;
   const target = await prisma.user.findUnique({ where: { id: userId } });

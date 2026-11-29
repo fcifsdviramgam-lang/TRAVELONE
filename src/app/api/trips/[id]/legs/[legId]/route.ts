@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
@@ -28,11 +29,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = patchLegSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid update" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, patchLegSchema);
+  if (parsed.error) return parsed.error;
 
   const res = await prisma.tripLeg.updateMany({
     where: { id: legId, tripId: id },

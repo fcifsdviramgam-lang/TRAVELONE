@@ -112,6 +112,23 @@ export async function POST(req: Request) {
     const notesText = String(formData.get("notesText") || "").trim();
     const autoOcr = String(formData.get("autoOcr") || "true") !== "false";
 
+    if (tripId) {
+      const ownedTrip = await prisma.trip.findFirst({
+        where: {
+          id: tripId,
+          deletedAt: null,
+          ...(isElevatedRole(user.role) ? {} : { ownerId: user.id }),
+        },
+        select: { id: true },
+      });
+      if (!ownedTrip) {
+        return NextResponse.json(
+          { error: "Selected trip was not found or you do not have access to attach files to it." },
+          { status: 403 }
+        );
+      }
+    }
+
     const validationError = validateUploadFile(file.name, file.type, file.size);
     if (validationError) {
       return NextResponse.json({ error: validationError }, { status: 400 });

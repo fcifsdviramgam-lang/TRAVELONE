@@ -10,7 +10,7 @@ import {
 export async function GET() {
   if (!isGoogleOAuthConfigured()) {
     return NextResponse.redirect(
-      new URL("/login?error=google_not_configured", process.env.NEXT_PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "http://localhost:3000")
+      new URL("/login?error=google_not_configured", process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000")
     );
   }
 

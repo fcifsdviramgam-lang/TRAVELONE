@@ -128,19 +128,19 @@ export default function DashboardPage() {
         <div className="flex flex-wrap gap-2">
           <Link
             href="/plan"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+            className="cos-btn-primary px-4 py-2 text-xs sm:text-sm"
           >
             <Route className="w-4 h-4" /> {t("planJourney")}
           </Link>
           <Link
             href="/trips"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium"
+            className="cos-btn-secondary px-4 py-2 text-xs sm:text-sm"
           >
             <Plus className="w-4 h-4" /> {t("newTrip")}
           </Link>
           <Link
             href="/ai"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium"
+            className="cos-btn-secondary px-4 py-2 text-xs sm:text-sm"
           >
             <Bot className="w-4 h-4" /> {t("aiAssistant")}
           </Link>
@@ -149,37 +149,37 @@ export default function DashboardPage() {
 
       {/* Exact Database KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <p className="text-xs font-medium text-slate-500 uppercase">{t("liveBookings")}</p>
-          <p className="mt-2 text-2xl font-bold">{stats.totalBookings}</p>
+          <p className="mt-2 text-2xl font-extrabold tabular-nums">{stats.totalBookings}</p>
           <p className="text-xs text-slate-500 mt-1">
             {stats.activeBookings} active • {formatINR(stats.bookingSpendInr)}
           </p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <p className="text-xs font-medium text-slate-500 uppercase">{t("totalTrips")}</p>
-          <p className="mt-2 text-2xl font-bold">{stats.totalTrips}</p>
+          <p className="mt-2 text-2xl font-extrabold tabular-nums">{stats.totalTrips}</p>
           <p className="text-xs text-slate-500 mt-1">{stats.activeTrips} active or planned</p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <p className="text-xs font-medium text-slate-500 uppercase">{t("plannedBudget")}</p>
-          <p className="mt-2 text-2xl font-bold">{formatINR(stats.totalBudget)}</p>
+          <p className="mt-2 text-2xl font-extrabold tabular-nums">{formatINR(stats.totalBudget)}</p>
           <p className="text-xs text-slate-500 mt-1">Exact aggregate across trips</p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <p className="text-xs font-medium text-slate-500 uppercase">{t("actualSpend")}</p>
-          <p className="mt-2 text-2xl font-bold">{formatINR(stats.totalSpend)}</p>
+          <p className="mt-2 text-2xl font-extrabold tabular-nums">{formatINR(stats.totalSpend)}</p>
           <p className="text-xs text-slate-500 mt-1">Logged in Expenses</p>
         </div>
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <p className="text-xs font-medium text-slate-500 uppercase">{t("pendingApprovals")}</p>
-          <p className="mt-2 text-2xl font-bold">{stats.pendingApprovals}</p>
+          <p className="mt-2 text-2xl font-extrabold tabular-nums">{stats.pendingApprovals}</p>
           <p className="text-xs text-slate-500 mt-1">Expenses awaiting review</p>
         </div>
       </div>
 
       {/* Recent Multimodal Bookings */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="cos-card p-5">
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold flex items-center gap-2">
             <Radio className="w-4 h-4 text-blue-600" /> {t("recentBookings")}
@@ -221,7 +221,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold flex items-center gap-2">
               <MapPin className="w-4 h-4 text-blue-600" /> {t("tripsOverview")}
@@ -261,7 +261,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="cos-card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold flex items-center gap-2">
               <ReceiptIndianRupee className="w-4 h-4 text-blue-600" /> {t("spendByCategory")}
@@ -285,7 +285,7 @@ export default function DashboardPage() {
                       <span>{formatINR(item.amount)}</span>
                     </div>
                     <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div className="h-full rounded-full bg-blue-600" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-gradient-to-r from-[#0066FF] to-sky-400" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
@@ -295,7 +295,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+      <div className="cos-card p-5">
         <h2 className="font-semibold flex items-center gap-2 mb-4">
           <Clock className="w-4 h-4 text-blue-600" /> {t("recentActivity")}
         </h2>

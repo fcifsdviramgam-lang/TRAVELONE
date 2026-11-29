@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { assertModuleEnabled } from "@/lib/module-guard";
+import { parseJsonBody } from "@/lib/http";
 import { createNotification } from "@/lib/notifications";
 
 const commentSchema = z.object({
@@ -12,6 +14,9 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const modErr = await assertModuleEnabled("trips");
+  if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "trips:view")) {
@@ -27,11 +32,8 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const raw = await req.json();
-  const parsed = commentSchema.safeParse(raw);
-  if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, commentSchema);
+  if (parsed.error) return parsed.error;
 
   const comment = await prisma.recordComment.create({
     data: {

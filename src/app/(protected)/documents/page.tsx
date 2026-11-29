@@ -221,7 +221,7 @@ export default function DocumentsPage() {
       {/* Upload Card */}
       <form
         onSubmit={handleUpload}
-        className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
+        className="p-5 cos-card space-y-4"
       >
         <h2 className="font-semibold text-sm flex items-center gap-2">
           <Upload className="w-4 h-4 text-blue-600" /> Upload Ticket, Receipt Photo, or Document
@@ -244,13 +244,13 @@ export default function DocumentsPage() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Document Title (e.g., Uber Airport Receipt)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="Ticket / Boarding Pass">Ticket / Boarding Pass</option>
             <option value="Hotel Voucher">Hotel Voucher</option>
@@ -262,7 +262,7 @@ export default function DocumentsPage() {
           <select
             value={accessScope}
             onChange={(e) => setAccessScope(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="private">Private (Only Me)</option>
             <option value="department">Department Shared</option>
@@ -274,7 +274,7 @@ export default function DocumentsPage() {
           <select
             value={tripId}
             onChange={(e) => setTripId(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="">Link to Trip (Optional)</option>
             {trips.map((t) => (
@@ -288,7 +288,7 @@ export default function DocumentsPage() {
             value={notesText}
             onChange={(e) => setNotesText(e.target.value)}
             placeholder="Optional notes or PNR tags"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
         </div>
 
@@ -304,7 +304,7 @@ export default function DocumentsPage() {
           <button
             type="submit"
             disabled={uploading}
-            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50"
+            className="px-4 py-2 cos-btn-primary text-sm font-medium disabled:opacity-50"
           >
             {uploading ? "Uploading & Scanning..." : "Upload to Vault"}
           </button>
@@ -320,19 +320,19 @@ export default function DocumentsPage() {
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && loadData()}
             placeholder="Search tickets, PNR numbers, or OCR text..."
-            className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
+            className="w-full pl-9 pr-3 py-2 cos-input text-sm"
           />
         </div>
         <button
           onClick={loadData}
-          className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium"
+          className="px-3.5 py-2 cos-input text-sm font-medium"
         >
           Search
         </button>
       </div>
 
       {/* Vault Table */}
-      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="cos-card overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
             <tr>
@@ -442,11 +442,11 @@ export default function DocumentsPage() {
           role="dialog"
           aria-modal="true"
           aria-label="AI Vision OCR Result"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setOcrModalDoc(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+            className="w-full max-w-lg cos-card p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -521,11 +521,11 @@ export default function DocumentsPage() {
           role="dialog"
           aria-modal="true"
           aria-label="Document Version History"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setHistoryDoc(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+            className="w-full max-w-lg cos-card p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -536,7 +536,7 @@ export default function DocumentsPage() {
             </div>
             <div className="space-y-2 max-h-60 overflow-y-auto text-xs divide-y divide-slate-200 dark:divide-slate-800">
               {historyDoc.versions.map((v) => (
-                <div key={v.id} className="pt-2 flex justify-between">
+                <div key={v.id} className="pt-2 flex justify-between items-center gap-2">
                   <div>
                     <p className="font-semibold">
                       v{v.versionNumber} — {v.fileName}
@@ -545,6 +545,12 @@ export default function DocumentsPage() {
                       {v.uploadedBy} • {formatDateIST(v.createdAt)} • {formatSize(v.fileSizeBytes)}
                     </p>
                   </div>
+                  <a
+                    href={`/api/documents/${historyDoc.id}/download?version=${v.versionNumber}`}
+                    className="text-[#0066FF] hover:underline font-semibold shrink-0"
+                  >
+                    Download v{v.versionNumber}
+                  </a>
                 </div>
               ))}
             </div>

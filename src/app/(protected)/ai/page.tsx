@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatINR } from "@/lib/format";
 import type { TripSuggestion } from "@/lib/ai";
+import AiAutoBookerModal, { type AiAutoBookerTriggerInput } from "@/components/AiAutoBookerModal";
 
 interface ConversationItem {
   id: string;
@@ -43,6 +44,11 @@ export default function AiWorkspacePage() {
   const [listening, setListening] = useState(false);
   const [pendingTrip, setPendingTrip] = useState<TripSuggestion | null>(null);
   const [confirmMessage, setConfirmMessage] = useState("");
+  const [userTrips, setUserTrips] = useState<
+    { id: string; recordCode: string; title: string; origin: string; destination: string; startDate: string; budgetInr: number; mode: string }[]
+  >([]);
+  const [selectedTripId, setSelectedTripId] = useState("");
+  const [aiBookTrigger, setAiBookTrigger] = useState<AiAutoBookerTriggerInput | null>(null);
 
   const loadConversations = async (selectId?: string | null) => {
     const res = await fetch("/api/ai/conversations");
@@ -67,6 +73,14 @@ export default function AiWorkspacePage() {
 
   useEffect(() => {
     loadConversations();
+    fetch("/api/trips")
+      .then((r) => (r.ok ? r.json() : { trips: [] }))
+      .then((d) => {
+        const list = d.trips || [];
+        setUserTrips(list);
+        if (list[0]?.id) setSelectedTripId(list[0].id);
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -223,10 +237,10 @@ export default function AiWorkspacePage() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
       {/* Conversations Sidebar */}
-      <div className="lg:col-span-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 flex flex-col max-h-[620px]">
+      <div className="lg:col-span-1 cos-card p-3 flex flex-col max-h-[620px]">
         <button
           onClick={startNewChat}
-          className="w-full mb-3 inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+          className="w-full mb-3 px-3 py-2 cos-btn-primary text-xs font-medium"
         >
           <Plus className="w-4 h-4" /> New Conversation
         </button>
@@ -286,10 +300,53 @@ export default function AiWorkspacePage() {
           <button
             onClick={exportMarkdown}
             disabled={!messages.length}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 cos-input text-xs font-medium disabled:opacity-40"
           >
             <Download className="w-3.5 h-3.5" /> Export .md
           </button>
+        </div>
+
+        {/* Select Trip -> AI Auto-Search & Book Launcher */}
+        <div className="cos-card p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <Sparkles className="w-4 h-4 text-[#0066FF]" />
+            <span>Select a Trip &amp; Let AI Search Availability + Book All:</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+            <select
+              value={selectedTripId}
+              onChange={(e) => setSelectedTripId(e.target.value)}
+              aria-label="Select trip for AI auto-booking"
+              className="cos-input px-3 py-1.5 text-xs min-w-[200px]"
+            >
+              {!userTrips.length && <option value="">No trips yet — ask AI below to plan one</option>}
+              {userTrips.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.recordCode} — {t.title} ({t.origin} → {t.destination})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!selectedTripId}
+              onClick={() => {
+                const t = userTrips.find((x) => x.id === selectedTripId);
+                if (!t) return;
+                setAiBookTrigger({
+                  tripId: t.id,
+                  tripTitle: t.title,
+                  origin: t.origin,
+                  destination: t.destination,
+                  travelDate: t.startDate.slice(0, 10),
+                  budgetInr: t.budgetInr,
+                  preferredMode: t.mode,
+                });
+              }}
+              className="cos-btn-primary px-4 py-1.5 text-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> AI Search &amp; Book Trip
+            </button>
+          </div>
         </div>
 
         {/* Suggested Prompts */}
@@ -311,7 +368,7 @@ export default function AiWorkspacePage() {
         </div>
 
         {/* Chat History */}
-        <div className="h-[400px] overflow-y-auto p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="h-[400px] overflow-y-auto p-4 cos-card space-y-3">
           {!messages.length && (
             <p className="text-sm text-slate-500 text-center py-12">
               Start a conversation — ask the agent to plan a route, check expenses, or read uploaded tickets.
@@ -376,12 +433,29 @@ export default function AiWorkspacePage() {
             {pendingTrip.notes && (
               <p className="text-xs text-slate-600 dark:text-slate-400">{pendingTrip.notes}</p>
             )}
-            <div className="flex gap-2 pt-2">
+            <div className="flex flex-wrap gap-2 pt-2">
               <button
-                onClick={confirmAndSaveTrip}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+                type="button"
+                onClick={() =>
+                  setAiBookTrigger({
+                    tripTitle: pendingTrip.title,
+                    origin: pendingTrip.origin,
+                    destination: pendingTrip.destination,
+                    travelDate: pendingTrip.startDate,
+                    budgetInr: pendingTrip.budgetInr,
+                    preferredMode: pendingTrip.mode,
+                  })
+                }
+                className="cos-btn-primary px-4 py-1.5 text-xs"
               >
-                <CheckCircle2 className="w-4 h-4" /> Confirm &amp; Save Trip
+                <Sparkles className="w-4 h-4" /> Check Availability &amp; Auto-Book Now
+              </button>
+              <button
+                type="button"
+                onClick={confirmAndSaveTrip}
+                className="cos-btn-secondary px-3.5 py-1.5 text-xs"
+              >
+                <CheckCircle2 className="w-4 h-4" /> Save Draft Only
               </button>
               <button
                 onClick={() => setPendingTrip(null)}
@@ -428,12 +502,18 @@ export default function AiWorkspacePage() {
           <button
             type="submit"
             disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium inline-flex items-center gap-2 disabled:opacity-50"
+            className="cos-btn-primary px-4 py-2.5 text-sm"
           >
             <Send className="w-4 h-4" /> Send
           </button>
         </form>
       </div>
+
+      <AiAutoBookerModal
+        open={Boolean(aiBookTrigger)}
+        trigger={aiBookTrigger}
+        onClose={() => setAiBookTrigger(null)}
+      />
     </div>
   );
 }

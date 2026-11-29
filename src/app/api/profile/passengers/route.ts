@@ -1,3 +1,4 @@
+import { encryptSecret } from "@/lib/crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +10,7 @@ const paxSchema = z.object({
   gender: z.string().max(20).optional(),
   idType: z.string().max(40).optional(),
   idLast4: z.string().max(8).optional(),
+  idNumber: z.string().max(40).optional(),
   accessibilityNeeds: z.string().max(120).optional(),
   seatPreference: z.string().max(50).optional(),
 });
@@ -18,6 +20,17 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const passengers = await prisma.savedPassenger.findMany({
     where: { userId: user.id },
+    select: {
+      id: true,
+      fullName: true,
+      ageCategory: true,
+      gender: true,
+      idType: true,
+      idLast4: true,
+      accessibilityNeeds: true,
+      seatPreference: true,
+      createdAt: true,
+    },
     orderBy: { createdAt: "desc" },
   });
   return NextResponse.json({ passengers });
@@ -30,8 +43,25 @@ export async function POST(req: Request) {
   const parsed = paxSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid passenger details" }, { status: 400 });
 
+  const { idNumber, ...rest } = parsed.data;
+  const encryptedIdEnc = idNumber?.trim() ? encryptSecret(idNumber.trim()) : null;
+  const derivedLast4 = idNumber?.trim() ? idNumber.trim().slice(-4) : rest.idLast4 || null;
   const passenger = await prisma.savedPassenger.create({
-    data: { userId: user.id, ...parsed.data },
+    data: {
+      userId: user.id,
+      ...rest,
+      idLast4: derivedLast4,
+      encryptedIdEnc,
+    },
+    select: {
+      id: true,
+      fullName: true,
+      ageCategory: true,
+      idType: true,
+      idLast4: true,
+      accessibilityNeeds: true,
+      seatPreference: true,
+    },
   });
   return NextResponse.json({ passenger }, { status: 201 });
 }

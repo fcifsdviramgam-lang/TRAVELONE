@@ -1,5 +1,6 @@
 import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
@@ -18,11 +19,8 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
-  const parsed = bulkActionSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid bulk request" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, bulkActionSchema);
+  if (parsed.error) return parsed.error;
 
   const { ids, action } = parsed.data;
 

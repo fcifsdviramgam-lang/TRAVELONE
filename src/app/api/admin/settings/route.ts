@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission } from "@/lib/auth";
@@ -47,18 +49,15 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "Admin role required" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = settingsPatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid settings payload" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, settingsPatchSchema);
+  if (parsed.error) return parsed.error;
 
   for (const [key, value] of Object.entries(parsed.data)) {
     if (!value) continue;
     await prisma.appSetting.upsert({
       where: { key },
-      update: { value },
-      create: { key, value },
+      update: { value: value as Prisma.InputJsonValue },
+      create: { key, value: value as Prisma.InputJsonValue },
     });
   }
 

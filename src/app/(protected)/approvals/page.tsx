@@ -97,7 +97,7 @@ export default function ApprovalsPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Pending Trips */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="p-5 cos-card space-y-4">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <MapPin className="w-4 h-4 text-blue-600" /> Trips Awaiting Approval ({trips.length})
             </h2>
@@ -136,7 +136,7 @@ export default function ApprovalsPage() {
                       value={remarksMap[t.id] || ""}
                       onChange={(e) => setRemarksMap({ ...remarksMap, [t.id]: e.target.value })}
                       placeholder="Optional approval remark..."
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                     <div className="flex gap-2">
                       <button
@@ -159,7 +159,7 @@ export default function ApprovalsPage() {
           </div>
 
           {/* Pending Expenses */}
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="p-5 cos-card space-y-4">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <ReceiptIndianRupee className="w-4 h-4 text-emerald-600" /> Expenses Awaiting Review (
               {expenses.length})
@@ -196,7 +196,7 @@ export default function ApprovalsPage() {
                       value={remarksMap[e.id] || ""}
                       onChange={(ev) => setRemarksMap({ ...remarksMap, [e.id]: ev.target.value })}
                       placeholder="Optional remark..."
-                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                      className="w-full px-2.5 py-1.5 cos-input text-xs"
                     />
                     <div className="flex gap-2">
                       <button

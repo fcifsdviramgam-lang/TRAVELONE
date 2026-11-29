@@ -17,7 +17,7 @@ const createExpenseSchema = z.object({
   amountInr: z.coerce.number().positive("Amount must be greater than 0"),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   const modErr = await assertModuleEnabled("expenses");
   if (modErr) return modErr;
 
@@ -27,23 +27,34 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const expenses = await prisma.expense.findMany({
-    where: {
-      deletedAt: null,
-      ...(isElevatedRole(user.role) ? {} : { userId: user.id }),
-    },
-    include: {
-      trip: { select: { recordCode: true, title: true } },
-      user: { select: { fullName: true } },
-    },
-    orderBy: { expenseDate: "desc" },
-  });
+  const { searchParams } = new URL(req.url);
+  const page = Math.max(1, Number(searchParams.get("page") || 1));
+  const limit = Math.min(200, Math.max(1, Number(searchParams.get("limit") || 100)));
+  const where = {
+    deletedAt: null,
+    ...(isElevatedRole(user.role) ? {} : { userId: user.id }),
+  };
+
+  const [total, expenses] = await Promise.all([
+    prisma.expense.count({ where }),
+    prisma.expense.findMany({
+      where,
+      include: {
+        trip: { select: { recordCode: true, title: true } },
+        user: { select: { fullName: true } },
+      },
+      orderBy: { expenseDate: "desc" },
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+  ]);
 
   return NextResponse.json({
     expenses: expenses.map((e) => ({
       ...e,
       amountInr: Number(e.amountInr),
     })),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   });
 }
 
@@ -68,6 +79,22 @@ export async function POST(req: Request) {
     }
 
     const d = parsed.data;
+    if (d.tripId) {
+      const ownedTrip = await prisma.trip.findFirst({
+        where: {
+          id: d.tripId,
+          deletedAt: null,
+          ...(isElevatedRole(user.role) ? {} : { ownerId: user.id }),
+        },
+        select: { id: true },
+      });
+      if (!ownedTrip) {
+        return NextResponse.json(
+          { error: "Selected trip was not found or you do not have access to link expenses to it." },
+          { status: 403 }
+        );
+      }
+    }
     const dedupeHash = crypto
       .createHash("sha256")
       .update(`${user.id}|${d.expenseDate}|${d.amountInr}|${(d.vendorName || "").toLowerCase()}`)

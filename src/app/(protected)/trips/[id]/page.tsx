@@ -27,6 +27,7 @@ import {
   buildRapidoWebLink,
 } from "@/lib/format";
 import type { SplitCalculation } from "@/lib/split";
+import AiAutoBookerModal from "@/components/AiAutoBookerModal";
 
 interface TripLeg {
   id: string;
@@ -107,6 +108,7 @@ export default function TripDetailPage({
   const [commentBody, setCommentBody] = useState("");
   const [memberName, setMemberName] = useState("");
   const [memberRole, setMemberRole] = useState("Traveler");
+  const [aiBookOpen, setAiBookOpen] = useState(false);
 
   const [legForm, setLegForm] = useState({
     mode: "train",
@@ -280,11 +282,18 @@ export default function TripDetailPage({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-right text-sm">
+            <button
+              type="button"
+              onClick={() => setAiBookOpen(true)}
+              className="cos-btn-primary px-4 py-2 text-xs"
+            >
+              <Sparkles className="w-4 h-4" /> AI Search &amp; Auto-Book Trip
+            </button>
             <a
               href={`/api/trips/${trip.id}/export-docx`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium"
+              className="cos-btn-secondary px-3.5 py-2 text-xs"
             >
-              <FileDown className="w-4 h-4" /> Export Word (.docx)
+              <FileDown className="w-4 h-4" /> Word (.docx)
             </a>
             <div>
               <p className="text-xs text-slate-500">Budget</p>
@@ -305,7 +314,7 @@ export default function TripDetailPage({
       {/* Add Leg Form */}
       <form
         onSubmit={addLeg}
-        className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
+        className="p-5 cos-card space-y-4"
       >
         <h2 className="font-semibold flex items-center gap-2 text-sm">
           <Plus className="w-4 h-4 text-blue-600" /> Add Itinerary Leg (Flight, Train, Bus, Hotel, or Ride)
@@ -314,7 +323,7 @@ export default function TripDetailPage({
           <select
             value={legForm.mode}
             onChange={(e) => setLegForm({ ...legForm, mode: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="train">Train (IRCTC)</option>
             <option value="flight">Flight</option>
@@ -330,14 +339,14 @@ export default function TripDetailPage({
             value={legForm.providerName}
             onChange={(e) => setLegForm({ ...legForm, providerName: e.target.value })}
             placeholder="Provider (e.g., IndiGo 6E-204 / Hotel Taj)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
             value={legForm.bookingRef}
             onChange={(e) => setLegForm({ ...legForm, bookingRef: e.target.value })}
             placeholder="PNR / Booking Reference"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
@@ -346,34 +355,34 @@ export default function TripDetailPage({
             value={legForm.fareInr}
             onChange={(e) => setLegForm({ ...legForm, fareInr: e.target.value })}
             placeholder="Fare / Rate (₹)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
             value={legForm.fromLocation}
             onChange={(e) => setLegForm({ ...legForm, fromLocation: e.target.value })}
             placeholder="From (Station / Airport / Address)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
             value={legForm.toLocation}
             onChange={(e) => setLegForm({ ...legForm, toLocation: e.target.value })}
             placeholder="To (Destination / Hotel Address)"
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <input
             type="datetime-local"
             value={legForm.departureAt}
             onChange={(e) => setLegForm({ ...legForm, departureAt: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           />
 
           <select
             value={legForm.bookingStatus}
             onChange={(e) => setLegForm({ ...legForm, bookingStatus: e.target.value })}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+            className="px-3 py-2 cos-input text-sm"
           >
             <option value="planned">Planned</option>
             <option value="held">Fare Held</option>
@@ -384,14 +393,14 @@ export default function TripDetailPage({
 
         <button
           type="submit"
-          className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium"
+          className="px-4 py-2 cos-btn-primary text-sm font-medium"
         >
           Add Leg to Itinerary
         </button>
       </form>
 
       {/* Multi-Leg Timeline */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+      <div className="p-5 cos-card space-y-4">
         <h2 className="font-semibold flex items-center gap-2">
           <Route className="w-4 h-4 text-blue-600" /> Door-to-Door Itinerary ({trip.legs.length} Legs)
         </h2>
@@ -477,7 +486,7 @@ export default function TripDetailPage({
       </div>
 
       {/* Group Travelers & Who-Owes-Whom Split Settlement */}
-      <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+      <div className="p-5 cos-card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-sm flex items-center gap-2">
             <Users className="w-4 h-4 text-blue-600" /> Group Travelers &amp; Expense Split Settlement
@@ -492,12 +501,12 @@ export default function TripDetailPage({
             value={memberName}
             onChange={(e) => setMemberName(e.target.value)}
             placeholder="Add companion name (e.g., Rahul / Priya)..."
-            className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            className="flex-1 min-w-[180px] px-3 py-1.5 cos-input text-xs"
           />
           <select
             value={memberRole}
             onChange={(e) => setMemberRole(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            className="px-2.5 py-1.5 cos-input text-xs"
           >
             <option value="Traveler">Traveler</option>
             <option value="Family">Family</option>
@@ -506,7 +515,7 @@ export default function TripDetailPage({
           </select>
           <button
             type="submit"
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+            className="px-3.5 py-1.5 cos-btn-primary text-xs font-medium"
           >
             Add Member
           </button>
@@ -580,7 +589,7 @@ export default function TripDetailPage({
 
       {/* Packing Checklist & Remarks */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="p-5 cos-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <CheckSquare className="w-4 h-4 text-blue-600" /> Packing &amp; Prep Checklist (
@@ -600,7 +609,7 @@ export default function TripDetailPage({
               onChange={(e) =>
                 setTaskCategory(e.target.value as "Packing" | "Booking" | "Documents" | "Pre-Trip")
               }
-              className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+              className="px-2 py-1.5 cos-input text-xs"
             >
               <option value="Packing">Packing</option>
               <option value="Documents">Documents</option>
@@ -611,11 +620,11 @@ export default function TripDetailPage({
               value={taskTitle}
               onChange={(e) => setTaskTitle(e.target.value)}
               placeholder="Add checklist item..."
-              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+              className="flex-1 px-3 py-1.5 cos-input text-xs"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium"
+              className="px-3 py-1.5 cos-btn-primary text-xs font-medium"
             >
               Add
             </button>
@@ -658,7 +667,7 @@ export default function TripDetailPage({
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col space-y-3">
+        <div className="p-5 cos-card flex flex-col space-y-3">
           <h2 className="font-semibold text-sm flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-blue-600" /> Trip Notes &amp; Approval Remarks (
             {trip.comments.length})
@@ -687,11 +696,11 @@ export default function TripDetailPage({
               value={commentBody}
               onChange={(e) => setCommentBody(e.target.value)}
               placeholder="Write a remark or approval note..."
-              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+              className="flex-1 px-3 py-2 cos-input text-xs"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium"
+              className="inline-flex items-center gap-1 px-3 py-2 cos-btn-primary text-xs font-medium"
             >
               <Send className="w-3.5 h-3.5" /> Post
             </button>
@@ -701,7 +710,7 @@ export default function TripDetailPage({
 
       {/* Linked Expenses & Documents */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-5 cos-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-sm flex items-center gap-2">
               <ReceiptIndianRupee className="w-4 h-4 text-emerald-600" /> Linked Expenses ({trip.expenses.length})
@@ -727,7 +736,7 @@ export default function TripDetailPage({
           )}
         </div>
 
-        <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div className="p-5 cos-card">
           <div className="flex items-center justify-between mb-3">
             <h3 className="font-semibold text-sm flex items-center gap-2">
               <FileText className="w-4 h-4 text-amber-600" /> Ticket Vault Files ({trip.documents.length})
@@ -757,6 +766,21 @@ export default function TripDetailPage({
           )}
         </div>
       </div>
+
+      <AiAutoBookerModal
+        open={aiBookOpen}
+        trigger={{
+          tripId: trip.id,
+          tripTitle: trip.title,
+          origin: trip.origin,
+          destination: trip.destination,
+          travelDate: trip.startDate.slice(0, 10),
+          budgetInr: trip.budgetInr,
+          preferredMode: trip.mode,
+        }}
+        onClose={() => setAiBookOpen(false)}
+        onBooked={loadTrip}
+      />
     </div>
   );
 }

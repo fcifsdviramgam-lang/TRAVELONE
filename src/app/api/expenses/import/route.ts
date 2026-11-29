@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser, hasPermission } from "@/lib/auth";
+import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { parseJsonBody } from "@/lib/http";
 import { generateRecordCode } from "@/lib/format";
 import { logAudit } from "@/lib/audit";
 
@@ -30,17 +31,32 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = bulkSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid import rows" },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(req, bulkSchema);
+  if (parsed.error) return parsed.error;
 
   let imported = 0;
   let skippedDuplicates = 0;
+
+  // Pre-verify all referenced tripIds belong to caller
+  const distinctTripIds = Array.from(
+    new Set(parsed.data.rows.map((r) => r.tripId).filter((v): v is string => Boolean(v)))
+  );
+  if (distinctTripIds.length > 0) {
+    const ownedTrips = await prisma.trip.findMany({
+      where: {
+        id: { in: distinctTripIds },
+        deletedAt: null,
+        ...(isElevatedRole(user.role) ? {} : { ownerId: user.id }),
+      },
+      select: { id: true },
+    });
+    if (ownedTrips.length !== distinctTripIds.length) {
+      return NextResponse.json(
+        { error: "One or more linked tripId values are invalid or unauthorized." },
+        { status: 403 }
+      );
+    }
+  }
 
   for (const row of parsed.data.rows) {
     const dedupeHash = crypto

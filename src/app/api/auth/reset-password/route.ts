@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
 import { logAudit } from "@/lib/audit";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const schema = z.object({
   token: z.string().min(20),
@@ -11,14 +13,15 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
-  const body = await req.json();
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
+  const rl = checkRateLimit(`reset-pw:${getClientIp(req)}`, 8, 15 * 60 * 1000);
+  if (!rl.allowed) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid reset request" },
-      { status: 400 }
+      { error: `Too many password reset attempts. Please wait ${rl.retryAfterSec}s.` },
+      { status: 429 }
     );
   }
+  const parsed = await parseJsonBody(req, schema);
+  if (parsed.error) return parsed.error;
 
   const tokenHash = sha256Hex(parsed.data.token);
   const user = await prisma.user.findFirst({

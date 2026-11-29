@@ -5,6 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
+import { parseJsonBody } from "@/lib/http";
 
 const profilePatchSchema = z.object({
   fullName: z.string().min(2).max(120).optional(),
@@ -47,15 +48,8 @@ export async function PATCH(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const body = await req.json();
-  const parsed = profilePatchSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid profile data" },
-      { status: 400 }
-    );
-  }
-
+  const parsed = await parseJsonBody(req, profilePatchSchema);
+  if (parsed.error) return parsed.error;
   const d = parsed.data;
   const updateData: Record<string, unknown> = {};
   if (d.fullName !== undefined) updateData.fullName = d.fullName;
@@ -64,6 +58,16 @@ export async function PATCH(req: Request) {
       const norm = normalizePhone(d.phone);
       if (!isValidNormalizedPhone(norm)) {
         return NextResponse.json({ error: "Enter a valid 10-digit mobile number." }, { status: 400 });
+      }
+      const phoneOwner = await prisma.user.findFirst({
+        where: { phone: norm, id: { not: user.id } },
+        select: { id: true },
+      });
+      if (phoneOwner) {
+        return NextResponse.json(
+          { error: "This mobile number is already linked to another TravelOne account." },
+          { status: 409 }
+        );
       }
       updateData.phone = norm;
     } else {

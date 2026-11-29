@@ -117,6 +117,7 @@ type AdminTab =
   | "ai-usage"
   | "recycle"
   | "ops"
+  | "recovery"
   | "audit";
 
 export default function AdminPage() {
@@ -132,6 +133,30 @@ export default function AdminPage() {
   const [announcements, setAnnouncements] = useState<
     { id: string; title: string; message: string; severity: string }[]
   >([]);
+  const [recoveryData, setRecoveryData] = useState<{
+    exceptionBookings: {
+      id: string;
+      bookingCode: string;
+      lifecycleState: string;
+      totalPayableInr: number;
+      disruptionAlert: string | null;
+      user: { fullName: string; email: string };
+    }[];
+    reconciliation: {
+      ordersCount: number;
+      verifiedOrdersCount: number;
+      failedOrdersCount: number;
+      totalRefundedInr: number;
+    };
+    fraudAlerts: { email: string; failedAttempts: number; alert: string }[];
+    providerHealth?: {
+      provider: string;
+      state: string;
+      totalCalls: number;
+      avgLatencyMs: number;
+      failureRatePct: number;
+    }[];
+  } | null>(null);
   const [storageMode, setStorageMode] = useState("checking...");
   const [savedMsg, setSavedMsg] = useState("");
   const [cronResult, setCronResult] = useState("");
@@ -152,7 +177,7 @@ export default function AdminPage() {
   });
 
   const loadAdmin = async () => {
-    const [uRes, sRes, anRes, pRes, prRes, aiRes, rbRes, bRes, hRes] = await Promise.all([
+    const [uRes, sRes, anRes, pRes, prRes, aiRes, rbRes, bRes, hRes, recRes] = await Promise.all([
       fetch("/api/admin/users"),
       fetch("/api/admin/settings"),
       fetch("/api/admin/analytics"),
@@ -162,6 +187,7 @@ export default function AdminPage() {
       fetch("/api/admin/recycle-bin"),
       fetch("/api/announcements?all=true"),
       fetch("/api/health"),
+      fetch("/api/admin/recovery"),
     ]);
     if (!uRes.ok) {
       setError((await uRes.json()).error || "Access denied");
@@ -178,6 +204,7 @@ export default function AdminPage() {
     if (rbRes.ok) setRecycleBin(await rbRes.json());
     if (bRes.ok) setAnnouncements((await bRes.json()).announcements || []);
     if (hRes.ok) setStorageMode((await hRes.json()).storage || "local-disk");
+    if (recRes.ok) setRecoveryData(await recRes.json());
   };
 
   useEffect(() => {
@@ -310,15 +337,16 @@ export default function AdminPage() {
           { id: "settings", label: "AI & Modules" },
           { id: "ai-usage", label: "AI Cost" },
           { id: "recycle", label: `Recycle Bin (${deletedCount})` },
+          { id: "recovery", label: "Recovery & Recon" },
           { id: "ops", label: "Broadcasts & Cron" },
           { id: "audit", label: `Audit (${logs.length})` },
         ].map((item) => (
           <button
             key={item.id}
             onClick={() => setTab(item.id as AdminTab)}
-            className={`px-3 py-2 rounded-lg font-medium ${
+            className={`px-3.5 py-2 rounded-full font-semibold transition-all ${
               tab === item.id
-                ? "bg-blue-600 text-white"
+                ? "bg-[#0066FF] text-white shadow-cos-glow"
                 : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
@@ -330,28 +358,28 @@ export default function AdminPage() {
       {tab === "analytics" && analytics && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Total Bookings</p>
               <p className="text-2xl font-bold mt-1">{analytics.kpis.totalBookings}</p>
               <p className="text-[11px] text-slate-500">
                 {analytics.kpis.completedBookings} completed • {analytics.kpis.cancelledBookings} cancelled
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Captured Revenue</p>
               <p className="text-2xl font-bold mt-1">{formatINR(analytics.kpis.grossRevenueInr)}</p>
               <p className="text-[11px] text-emerald-600">
                 Commission: {formatINR(analytics.kpis.platformCommissionInr)}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Avg Journey Value</p>
               <p className="text-2xl font-bold mt-1">{formatINR(analytics.kpis.avgJourneyValueInr)}</p>
               <p className="text-[11px] text-slate-500">
                 Failure Rate: {analytics.kpis.providerFailureRatePct}%
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Missed Connections / Partners</p>
               <p className="text-2xl font-bold mt-1">{analytics.kpis.missedConnectionIncidents}</p>
               <p className="text-[11px] text-slate-500">
@@ -360,7 +388,7 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="p-5 cos-card">
             <h2 className="font-semibold text-sm flex items-center gap-2 mb-3">
               <TrendingUp className="w-4 h-4 text-blue-600" /> Most Booked Transport Modes
             </h2>
@@ -380,7 +408,7 @@ export default function AdminPage() {
       )}
 
       {tab === "partners" && (
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <div className="cos-card overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 dark:bg-slate-800/60 uppercase text-slate-500">
               <tr>
@@ -436,26 +464,26 @@ export default function AdminPage() {
         <div className="space-y-4">
           <form
             onSubmit={createPromo}
-            className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs"
+            className="p-4 cos-card grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs"
           >
             <input
               required
               value={promoForm.code}
               onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value.toUpperCase() })}
               placeholder="CODE (e.g. SAVE15)"
-              className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 uppercase"
+              className="px-2.5 py-2 cos-input uppercase"
             />
             <input
               required
               value={promoForm.description}
               onChange={(e) => setPromoForm({ ...promoForm, description: e.target.value })}
               placeholder="Description"
-              className="sm:col-span-2 px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="sm:col-span-2 px-2.5 py-2 cos-input"
             />
             <select
               value={promoForm.discountType}
               onChange={(e) => setPromoForm({ ...promoForm, discountType: e.target.value })}
-              className="px-2 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-2 py-2 cos-input"
             >
               <option value="percent">% Off</option>
               <option value="flat">Flat ₹ Off</option>
@@ -466,14 +494,14 @@ export default function AdminPage() {
               value={promoForm.discountValue}
               onChange={(e) => setPromoForm({ ...promoForm, discountValue: e.target.value })}
               placeholder="Value"
-              className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="px-2.5 py-2 cos-input"
             />
-            <button type="submit" className="px-3 py-2 rounded-lg bg-blue-600 text-white font-semibold">
+            <button type="submit" className="px-3 py-2 cos-btn-primary font-semibold">
               Add Promo
             </button>
           </form>
 
-          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+          <div className="cos-card divide-y divide-slate-200 dark:divide-slate-800 text-xs">
             {promos.map((pr) => (
               <div key={pr.id} className="p-3.5 flex justify-between items-center">
                 <div>
@@ -497,7 +525,7 @@ export default function AdminPage() {
       )}
 
       {tab === "users" && (
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <div className="cos-card overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
               <tr>
@@ -544,7 +572,7 @@ export default function AdminPage() {
 
       {tab === "settings" && settings && (
         <form onSubmit={saveSettings} className="space-y-5">
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="p-5 cos-card space-y-4">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <Cpu className="w-4 h-4 text-blue-600" /> Branding, AI Provider &amp; Quotas
             </h2>
@@ -558,7 +586,7 @@ export default function AdminPage() {
                   })
                 }
                 placeholder="App Name"
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="px-3 py-2 cos-input"
               />
               <select
                 value={settings.ai_config.provider}
@@ -571,7 +599,7 @@ export default function AdminPage() {
                     },
                   })
                 }
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="px-3 py-2 cos-input"
               >
                 <option value="gemini">Google Gemini</option>
                 <option value="openai">OpenAI</option>
@@ -585,7 +613,7 @@ export default function AdminPage() {
                   })
                 }
                 placeholder="Model"
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="px-3 py-2 cos-input"
               />
               <input
                 type="number"
@@ -600,7 +628,7 @@ export default function AdminPage() {
                   })
                 }
                 placeholder="Monthly Tokens / User"
-                className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="px-3 py-2 cos-input"
               />
             </div>
 
@@ -634,7 +662,7 @@ export default function AdminPage() {
           {savedMsg && <p className="text-xs text-emerald-600">{savedMsg}</p>}
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-medium"
+            className="inline-flex items-center gap-1.5 px-4 py-2 cos-btn-primary text-xs font-medium"
           >
             <Save className="w-4 h-4" /> Save Settings
           </button>
@@ -644,17 +672,17 @@ export default function AdminPage() {
       {tab === "ai-usage" && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Total AI Requests</p>
               <p className="text-2xl font-bold mt-1">{aiUsage?.summary.totalRequests ?? 0}</p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Total Tokens</p>
               <p className="text-2xl font-bold mt-1">
                 {(aiUsage?.summary.totalTokens ?? 0).toLocaleString()}
               </p>
             </div>
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="p-4 cos-card">
               <p className="text-xs text-slate-500">Estimated Cost</p>
               <p className="text-2xl font-bold mt-1">{formatINR(aiUsage?.summary.totalCostInr ?? 0)}</p>
               <p className="text-[11px] text-slate-500">
@@ -663,7 +691,7 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="cos-card overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 dark:bg-slate-800/60 uppercase text-slate-500">
                 <tr>
@@ -701,7 +729,7 @@ export default function AdminPage() {
 
       {tab === "recycle" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="cos-card p-4 space-y-3">
             <h2 className="font-semibold text-sm">Deleted Trips ({recycleBin.trips.length})</h2>
             {!recycleBin.trips.length ? (
               <p className="text-slate-500 py-4 text-center">No deleted trips.</p>
@@ -725,7 +753,7 @@ export default function AdminPage() {
             )}
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="cos-card p-4 space-y-3">
             <h2 className="font-semibold text-sm">Deleted Expenses ({recycleBin.expenses.length})</h2>
             {!recycleBin.expenses.length ? (
               <p className="text-slate-500 py-4 text-center">No deleted expenses.</p>
@@ -753,9 +781,119 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === "recovery" && (
+        <div className="space-y-5 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="cos-card p-4">
+              <p className="text-slate-500">Payment Orders</p>
+              <p className="text-2xl font-extrabold mt-1">
+                {recoveryData?.reconciliation.ordersCount ?? 0}
+              </p>
+            </div>
+            <div className="cos-card p-4">
+              <p className="text-slate-500">Verified Captures</p>
+              <p className="text-2xl font-extrabold text-emerald-600 mt-1">
+                {recoveryData?.reconciliation.verifiedOrdersCount ?? 0}
+              </p>
+            </div>
+            <div className="cos-card p-4">
+              <p className="text-slate-500">Failed Attempts</p>
+              <p className="text-2xl font-extrabold text-rose-600 mt-1">
+                {recoveryData?.reconciliation.failedOrdersCount ?? 0}
+              </p>
+            </div>
+            <div className="cos-card p-4">
+              <p className="text-slate-500">Total Refunded</p>
+              <p className="text-2xl font-extrabold mt-1">
+                {formatINR(recoveryData?.reconciliation.totalRefundedInr ?? 0)}
+              </p>
+            </div>
+          </div>
+
+          {recoveryData?.fraudAlerts && recoveryData.fraudAlerts.length > 0 && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 space-y-1">
+              <p className="font-bold text-rose-800 dark:text-rose-200">Fraud &amp; Anomaly Alerts</p>
+              {recoveryData.fraudAlerts.map((f) => (
+                <p key={f.email}>
+                  <strong>{f.email}:</strong> {f.alert}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {recoveryData?.providerHealth && (
+            <div className="cos-card p-4 space-y-3">
+              <h2 className="font-bold text-sm">Transportation Provider Circuit Breakers &amp; API Health</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {recoveryData.providerHealth.map((ph) => (
+                  <div key={ph.provider} className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 space-y-1">
+                    <div className="flex justify-between items-center">
+                      <span className="font-bold truncate">{ph.provider}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          ph.state === "CLOSED"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : ph.state === "HALF_OPEN"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {ph.state}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Calls: {ph.totalCalls} • Avg {ph.avgLatencyMs}ms • Fail: {ph.failureRatePct}%
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="cos-card p-4 space-y-3">
+            <h2 className="font-bold text-sm">
+              Partial, Failed &amp; Disrupted Bookings ({recoveryData?.exceptionBookings.length ?? 0})
+            </h2>
+            {!recoveryData?.exceptionBookings.length ? (
+              <p className="text-slate-500 py-4 text-center">No bookings currently require recovery.</p>
+            ) : (
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {recoveryData.exceptionBookings.map((b) => (
+                  <div key={b.id} className="py-3 flex flex-wrap justify-between items-center gap-2">
+                    <div>
+                      <p className="font-bold">
+                        {b.bookingCode} [{b.lifecycleState}] — {formatINR(b.totalPayableInr)}
+                      </p>
+                      <p className="text-slate-500">
+                        {b.user.fullName} ({b.user.email})
+                      </p>
+                      {b.disruptionAlert && <p className="text-amber-700 mt-0.5">{b.disruptionAlert}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch("/api/admin/recovery", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ bookingId: b.id, action: "mark_resolved" }),
+                        });
+                        loadAdmin();
+                      }}
+                      className="cos-btn-primary px-3 py-1.5 text-xs"
+                    >
+                      Mark Resolved
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "ops" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="p-5 cos-card space-y-3">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <Megaphone className="w-4 h-4 text-blue-600" /> Live Announcements ({announcements.length})
             </h2>
@@ -765,16 +903,16 @@ export default function AdminPage() {
                 value={annForm.title}
                 onChange={(e) => setAnnForm({ ...annForm, title: e.target.value })}
                 placeholder="Title"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="w-full px-3 py-2 cos-input"
               />
               <input
                 required
                 value={annForm.message}
                 onChange={(e) => setAnnForm({ ...annForm, message: e.target.value })}
                 placeholder="Message"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                className="w-full px-3 py-2 cos-input"
               />
-              <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white font-medium">
+              <button type="submit" className="px-4 py-2 cos-btn-primary font-medium">
                 Publish Banner
               </button>
             </form>
@@ -790,7 +928,7 @@ export default function AdminPage() {
             </div>
           </div>
 
-          <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="p-5 cos-card space-y-3">
             <h2 className="font-semibold text-sm flex items-center gap-2">
               <BellRing className="w-4 h-4 text-blue-600" /> Reminder Engine
             </h2>
@@ -806,7 +944,7 @@ export default function AdminPage() {
       )}
 
       {tab === "audit" && (
-        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <div className="cos-card overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 dark:bg-slate-800/60 uppercase text-slate-500">
               <tr>

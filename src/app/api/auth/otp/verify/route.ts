@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
@@ -25,14 +26,8 @@ export async function POST(req: Request) {
     );
   }
 
-  const body = await req.json();
-  const parsed = verifySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: parsed.error.issues[0]?.message || "Invalid OTP input" },
-      { status: 400 }
-    );
-  }
+  const parsed = await parseJsonBody(req, verifySchema);
+  if (parsed.error) return parsed.error;
 
   const { phone, otp } = parsed.data;
   const expectedHash = sha256Hex(`${phone}:${otp}`);

@@ -1,8 +1,9 @@
-import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { assertModuleEnabled } from "@/lib/module-guard";
+import { parseJsonBody } from "@/lib/http";
 import { logAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications";
 
@@ -16,6 +17,7 @@ export async function PATCH(
 ) {
   const modErr = await assertModuleEnabled("expenses");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "expenses:approve")) {
@@ -23,11 +25,13 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const body = await req.json();
-  const parsed = patchExpenseSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid status" }, { status: 400 });
+  const existing = await prisma.expense.findUnique({ where: { id } });
+  if (!existing || existing.deletedAt) {
+    return NextResponse.json({ error: "Expense not found" }, { status: 404 });
   }
+
+  const parsed = await parseJsonBody(req, patchExpenseSchema);
+  if (parsed.error) return parsed.error;
 
   const updated = await prisma.expense.update({
     where: { id },
@@ -63,6 +67,7 @@ export async function DELETE(
 ) {
   const modErr = await assertModuleEnabled("expenses");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "expenses:delete")) {
@@ -79,11 +84,11 @@ export async function DELETE(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.expense.update({
-      where: { id },
+    const softDel = await tx.expense.updateMany({
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
-    if (existing.tripId) {
+    if (softDel.count === 1 && existing.tripId) {
       await tx.trip.update({
         where: { id: existing.tripId },
         data: { actualSpendInr: { decrement: Number(existing.amountInr) } },
