@@ -77,10 +77,7 @@ export async function GET(
           if (snap.payload.events.length !== lastEventCount || tick === 0) {
             lastEventCount = snap.payload.events.length;
             controller.enqueue(
-              encoder.encode(`event: status
-data: ${JSON.stringify(snap.payload)}
-
-`)
+              encoder.encode(`event: status\ndata: ${JSON.stringify(snap.payload)}\n\n`)
             );
           }
           if (TERMINAL_STATES.has(snap.payload.lifecycleState)) {
@@ -88,10 +85,7 @@ data: ${JSON.stringify(snap.payload)}
           }
           await new Promise((resolve) => setTimeout(resolve, 1000));
         }
-        controller.enqueue(encoder.encode("event: done
-data: {}
-
-"));
+        controller.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
         controller.close();
       },
     });

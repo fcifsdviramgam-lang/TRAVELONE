@@ -188,7 +188,7 @@ export async function POST(req: Request) {
       lifecycleState: "OPTIONS_AVAILABLE",
       optionsJson: categorized as unknown as Prisma.InputJsonValue,
       selectedOptionId: categorized[0]?.id || null,
-      selectedOptionJson: (categorized[0] ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+      selectedOptionJson: (categorized[0] ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue,
     },
   });
 
