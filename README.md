@@ -23,3 +23,5 @@ npm run typecheck         # Confirms zero TypeScript errors
 npm run test              # Runs all 7 Vitest suites
 npm run build             # Confirms production Next.js + Prisma build
 ```
+
+Ride provider sandbox setup: [Uber, Ola, and Rapido integration notes](docs/ride-provider-apis.md).

@@ -1,5 +1,6 @@
 "use client";
 import { AdminProviderMatrix } from "@/components/AdminProviderMatrix";
+import { AdminRideApiCheck } from "@/components/AdminRideApiCheck";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -968,6 +969,7 @@ export default function AdminPage() {
           </table>
         </div>
       )}
+      <AdminRideApiCheck />
       <AdminProviderMatrix />
     </div>
   );
