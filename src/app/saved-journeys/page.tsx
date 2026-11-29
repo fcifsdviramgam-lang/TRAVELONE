@@ -20,13 +20,15 @@ function download(card: SavedJourney) {
   setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
-function LegRow({ leg, onUpdate }: { leg: SavedLeg; onUpdate: (booked: boolean, reference: string) => boolean }) {
+function LegRow({ leg, total, onUpdate }: { leg: SavedLeg; total: number; onUpdate: (booked: boolean, reference: string) => boolean }) {
   const [editing, setEditing] = useState(false);
   const [reference, setReference] = useState(leg.reference);
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (onUpdate(true, reference)) setEditing(false);
   }
+  const rideStage = total === 1 ? "Direct ride" :
+    leg.order === 1 ? "Pickup ride" : leg.order === total ? "Final drop-off ride" : undefined;
   const lookup = leg.needsBooking && !leg.bookedOutside ? bookingSearch[leg.mode] : undefined;
   return <li className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 space-y-1.5">
     <p className="font-semibold">{leg.order}. {TRANSPORT_MODES[leg.mode].shortLabel} · {savedLegStatus(leg)}</p>
@@ -34,7 +36,7 @@ function LegRow({ leg, onUpdate }: { leg: SavedLeg; onUpdate: (booked: boolean, 
     <p className="text-xs">Pickup: {leg.from} · {formatProposedPickupIST(leg.depart)}</p>
     <p className="text-xs">Drop-off: {leg.to} · {formatProposedPickupIST(leg.arrive)}</p>
     {leg.needsBooking && !leg.bookedOutside && (rideProvidersFor(leg.mode).length > 0
-      ? <RideProviderHandoff mode={leg.mode} fromName={leg.from} toName={leg.to} scheduledDepartAt={leg.depart} />
+      ? <RideProviderHandoff mode={leg.mode} fromName={leg.from} toName={leg.to} scheduledDepartAt={leg.depart} stage={rideStage} />
       : lookup ? <a href={lookup.href} target="_blank" rel="noopener noreferrer" className="text-xs underline">{lookup.label}</a>
         : <p className="text-xs">Check availability with the operator before paying.</p>)}
     {leg.reference && <p className="text-xs break-all">Reference you entered: {leg.reference}</p>}
@@ -110,7 +112,7 @@ export default function SavedJourneysPage() {
         </div>
         <p className="text-xs">Download includes planned pickup and drop-off, but no personal booking references. It is not a ticket.</p>
         <ul className="space-y-2">{checklistOrder(card.legs).map(leg =>
-          <LegRow key={leg.order} leg={leg} onUpdate={(booked, ref) => update(card, leg, booked, ref)} />)}</ul>
+          <LegRow key={leg.order} leg={leg} total={card.legs.length} onUpdate={(booked, ref) => update(card, leg, booked, ref)} />)}</ul>
         {removing === card.id ? <div className="flex flex-wrap gap-2 text-xs">
           <span>Remove this journey and its references from this browser?</span>
           <button type="button" className="underline font-semibold" onClick={() => {

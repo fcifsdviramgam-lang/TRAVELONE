@@ -72,6 +72,8 @@ export default function JourneyAvailability({ journey, onClose, backup, onReview
               const connection = connections[index]?.order === index ? connections[index] : connections.find(c => c.order === index);
               const status = results.find(r => r.order === leg.segmentOrder)?.status || "check_failed";
               const external = status === "external_check" ? bookingSearch[leg.mode] : undefined;
+              const rideStage = journey.segments.length === 1 ? "Direct ride" :
+                leg.role === "first_mile" ? "Pickup ride" : leg.role === "last_mile" ? "Final drop-off ride" : undefined;
               return <li key={leg.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs space-y-1">
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   <p className="font-semibold">{leg.segmentOrder}. {journey.segments.length === 1 ? "Direct ride" :
@@ -85,7 +87,7 @@ export default function JourneyAvailability({ journey, onClose, backup, onReview
                 <p>Drop-off: {leg.toName} · {formatProposedPickupIST(leg.scheduledArriveAt)}</p>
                 <p>{leg.priceStatus === "confirmed_partner" ? "Listed fare" : "Estimated fare"}: {formatMoney(leg.fareInr, currency)}</p>
                 <p className="font-semibold">{availabilityText[status]}</p>
-                {status === "external_check" && <RideProviderHandoff {...leg} />}
+                {status === "external_check" && <RideProviderHandoff {...leg} stage={rideStage} />}
                 {external && <a className="inline-block text-blue-700 dark:text-blue-300 underline"
                   target="_blank" rel="noopener noreferrer" href={external.href}>{external.label}</a>}
                 {status === "external_check" && !external && !rideProvidersFor(leg.mode).length &&

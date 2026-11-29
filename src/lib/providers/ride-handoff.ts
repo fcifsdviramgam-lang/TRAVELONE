@@ -2,8 +2,9 @@
 // are sent from TravelOne. The rider confirms in the provider's own app/site.
 const PROVIDERS = {
   uber: {
-    name: "Uber Reserve",
-    href: "https://www.uber.com/in/en/ride/how-it-works/reserve/",
+    name: "Uber",
+    href: "https://m.uber.com/",
+    reserveHref: "https://www.uber.com/in/en/ride/how-it-works/reserve/",
     guidance: "Choose Reserve if it’s available for this city and ride type.",
   },
   ola: {
