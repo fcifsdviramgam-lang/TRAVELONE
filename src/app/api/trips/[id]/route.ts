@@ -1,8 +1,9 @@
-import { assertModuleEnabled } from "@/lib/module-guard";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { assertModuleEnabled } from "@/lib/module-guard";
+import { parseJsonBody } from "@/lib/http";
 import { logAudit } from "@/lib/audit";
 import { createNotification } from "@/lib/notifications";
 import { calculateGroupSplit } from "@/lib/split";
@@ -20,6 +21,7 @@ export async function GET(
 ) {
   const modErr = await assertModuleEnabled("trips");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "trips:view")) {
@@ -88,6 +90,7 @@ export async function PATCH(
 ) {
   const modErr = await assertModuleEnabled("trips");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "trips:edit")) {
@@ -103,11 +106,8 @@ export async function PATCH(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await req.json();
-  const parsed = updateTripSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
-  }
+  const parsed = await parseJsonBody(req, updateTripSchema);
+  if (parsed.error) return parsed.error;
 
   const { expectedVersion, ...fields } = parsed.data;
   if (expectedVersion !== undefined && existing.version !== expectedVersion) {
@@ -159,6 +159,7 @@ export async function DELETE(
 ) {
   const modErr = await assertModuleEnabled("trips");
   if (modErr) return modErr;
+
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasPermission(user.role, "trips:delete")) {
