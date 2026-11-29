@@ -1,26 +1,29 @@
-# Door-to-door trip planning
+# Door-to-door planner
 
-1. Open **Plan** and enter your pickup and destination. Choose **Find address**
-   for matching Indian addresses, or **Choose on map** to place an exact pin.
-   You can label the pin yourself. A city-only search is still supported for
-   known cities, but its endpoints are approximate.
-2. Compare journeys by travel time, suggested transfers and estimated fare.
-   A selected map point is carried into the first or last segment. Connections
-   to city hubs and public-provider timetables remain estimates.
-3. Choose **Check availability** on a journey. TravelOne rechecks listed
-   partner-route seats for the requested group, but that inventory isn't
-   date-specific. The operator must confirm the departure. For providers without
-   connected production booking APIs, use the lookup links or the operator’s
-   ticket counter. Check all legs with their operators before paying for any of
-   them. This planner does not place a booking or take payment.
+The homepage opens a single planner. An exact plan starts with two confirmed locations:
+select an address result, use a map pin, or use GPS for pickup. City or street
+centerpoints from address results open the map rather than acting as entrances.
+For early research, use **Explore by city only**; those are labeled area estimates.
+The form does not start a search until the traveler asks. Exact locations go in
+the search request body, not a shareable URL. Explicit address lookup still
+uses Photon; map imagery uses OpenStreetMap.
 
-**Address services:** The public [Photon](https://github.com/komoot/photon#demo-server)
-endpoint receives typed text only when the traveler actively chooses **Find
-address**. Avoid entering sensitive details in address search: looking up a
-nearby public landmark and then adjusting and labeling the pin keeps the address
-text out of Photon. Opening the map requests standard
-[OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/)
-for the area displayed. No address text is sent through these tile requests.
-The geocoder is rate-limited, best-effort, and has no SLA. It should be replaced
-with a capacity-appropriate geocoder and tile provider before sustained high-volume
-traffic; no new accounts or paid services are required for this pilot.
+Exact journeys preserve the first pickup and final drop-off coordinates. Local
+searches in the same supported hub area do not use intercity train/bus estimates.
+For intercity searches, modeled rides to and from the station, terminal or airport
+are part of the time and fare. Partner city-level boarding locations still need
+confirmation. Return searches reverse the selected doors. Multi-city searches
+require confirmed locations per stage and review each stage separately.
+
+TravelOne's route map is a schematic, not road navigation. Schedules, road
+distances, transfer time and fares are estimates unless marked as listed.
+No availability check reserves seats, books a ride, or charges anyone.
+Travelers check and approve each booking with the operator.
+
+**Provider and map limits:** Listed partner inventory is not date-specific.
+Confirm the boarding point, departure, and final fare directly with the operator.
+The [Photon public endpoint](https://github.com/komoot/photon#demo-server) is
+rate-limited and best-effort. For a private address, look up a nearby public
+landmark, then move and label the pin. [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/)
+receive the map area but no address text. Before sustained high-volume use,
+move both services to capacity-appropriate providers.

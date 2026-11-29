@@ -5,7 +5,7 @@ export const doorPointSchema = z.object({
   lng: z.number().min(67).max(98),
 });
 export type DoorPoint = z.infer<typeof doorPointSchema>;
-export type Place = DoorPoint & { label: string };
+export type Place = DoorPoint & { label: string; areaOnly?: boolean };
 
 export function photonPlaces(body: unknown): Place[] {
   if (!body || typeof body !== "object" || !("features" in body) || !Array.isArray(body.features)) return [];
@@ -20,7 +20,8 @@ export function photonPlaces(body: unknown): Place[] {
     const parts = [p.name, street, p.district, p.city, p.county, p.state, p.postcode]
       .filter((v): v is string => typeof v === "string" && !!v.trim()).map(v => v.trim());
     const label = [...new Set(parts)].join(", ").slice(0, 240);
-    if (label) found.set(`${lat},${lng}`, { ...point.data, label });
+    const areaOnly = p.type !== "house" && !(typeof p.housenumber === "string" && p.housenumber.trim());
+    if (label) found.set(`${lat},${lng}`, { ...point.data, label, ...(areaOnly ? { areaOnly: true } : {}) });
   }
   return [...found.values()];
 }
@@ -42,4 +43,12 @@ export function fromPixels(x: number, y: number, zoom: number): DoorPoint {
 
 export function pinLabel(point: DoorPoint) {
   return `Map pin (${point.lat.toFixed(5)}, ${point.lng.toFixed(5)})`;
+}
+
+export function doorSelectionIssue(origin?: DoorPoint | null, destination?: DoorPoint | null): string | null {
+  if (!origin || !destination) return "Select both doors using an address result, a map pin, or your current pickup location.";
+  if (Math.abs(origin.lat - destination.lat) < 0.00005 && Math.abs(origin.lng - destination.lng) < 0.00005) {
+    return "Select different pickup and drop-off locations.";
+  }
+  return null;
 }

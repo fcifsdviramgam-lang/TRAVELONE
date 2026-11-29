@@ -29,7 +29,7 @@ describe("door-to-door journey planning", () => {
       origin: "Pickup map point", destination: "Destination map point",
       originPoint: pick, destinationPoint: drop,
       travelDate: "2035-01-02", returnDate: "2035-01-04",
-      requireKnownLocations: true,
+      requireKnownLocations: true, requireDoorPoints: true,
     };
     const res = await search(post({ ...payload, tripType: "round_trip" }));
     expect(res.status).toBe(200);
@@ -39,6 +39,15 @@ describe("door-to-door journey planning", () => {
       for (const option of options) {
         expect(option.segments[0]).toMatchObject({ fromLat: from.lat, fromLng: from.lng });
         expect(option.segments.at(-1)).toMatchObject({ toLat: to.lat, toLng: to.lng });
+        for (const [index, leg] of option.segments.slice(1).entries()) {
+          const previous = option.segments[index];
+          expect(leg).toMatchObject({ fromLat: previous.toLat, fromLng: previous.toLng, fromName: previous.toName });
+          expect(Date.parse(leg.scheduledDepartAt)).toBeGreaterThanOrEqual(Date.parse(previous.scheduledArriveAt));
+        }
+        for (const leg of option.segments) {
+          expect(leg.externalBookingUrl ?? "").not.toContain(encodeURIComponent(leg.toName));
+          if (leg.role !== "main") expect(["auto", "cab"]).toContain(leg.mode);
+        }
       }
     }
     check(data.journeys, pick, drop);
@@ -58,6 +67,36 @@ describe("door-to-door journey planning", () => {
     }));
     expect(checked.status).toBe(200);
     expect((await checked.json()).legs.some((leg: { status: string }) => leg.status === "external_check")).toBe(true);
+  });
+
+  it("rejects missing or identical doors before querying inventory; city estimates remain opt-in", async () => {
+    const base = { origin: "Ahmedabad", destination: "Mumbai", travelDate: "2035-01-02", requireDoorPoints: true };
+    expect((await search(post(base))).status).toBe(422);
+    expect((await search(post({ ...base, originPoint: pick, destinationPoint: pick }))).status).toBe(422);
+    expect(findMany).not.toHaveBeenCalled();
+    findMany.mockResolvedValue([]);
+    expect((await search(post({ ...base, requireDoorPoints: false }))).status).toBe(200);
+  });
+
+  it("returns only direct ride estimates between pins in the same city", async () => {
+    findMany.mockResolvedValue([]);
+    const near = { lat: 23.0366, lng: 72.5651 };
+    const res = await search(post({ origin: "Home entrance", destination: "Office entrance",
+      originPoint: pick, destinationPoint: near, requireDoorPoints: true, travelDate: "2035-01-02" }));
+    expect(res.status).toBe(200);
+    const routes: CompleteJourneyOption[] = (await res.json()).journeys;
+    expect(routes.flatMap(j => j.modesUsed).sort()).toEqual(["auto", "cab"]);
+    for (const r of routes) {
+      expect(r.segments).toHaveLength(1);
+      expect(r.segments[0]).toMatchObject({ fromLat: pick.lat, toLat: near.lat, fromName: "Home entrance", toName: "Office entrance" });
+    }
+  });
+
+  it("rejects past precise pickup and a return before the outbound", async () => {
+    const base = { origin: "Pickup entrance", destination: "Drop-off entrance", originPoint: pick, destinationPoint: drop, requireDoorPoints: true };
+    expect((await search(post({ ...base, travelDate: "2020-01-02" }))).status).toBe(422);
+    expect((await search(post({ ...base, tripType: "round_trip", travelDate: "2035-01-02", returnDate: "2035-01-01" }))).status).toBe(422);
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it("refuses unrecognized unpinned text instead of making up a doorstep", async () => {
@@ -124,6 +163,12 @@ describe("place lookup and map pin", () => {
     expect(actual.lat).toBeCloseTo(pick.lat, 8);
     expect(actual.lng).toBeCloseTo(pick.lng, 8);
   });
+  it("does not treat a city center result as a house", () => {
+    expect(photonPlaces({ features: [{ geometry: { coordinates: [pick.lng, pick.lat] },
+      properties: { name: "Ahmedabad", countrycode: "IN", type: "city" },
+    }] })).toEqual([{ ...pick, label: "Ahmedabad", areaOnly: true }]);
+  });
+
   it("sends only an explicit query, and returns private, sanitized results", async () => {
     const fake = vi.fn().mockResolvedValue(new Response(JSON.stringify(sample)));
     vi.stubGlobal("fetch", fake);

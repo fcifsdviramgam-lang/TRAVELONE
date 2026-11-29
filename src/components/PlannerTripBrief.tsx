@@ -35,7 +35,7 @@ export default function PlannerTripBrief({ onApply, disabled }: { onApply: (draf
       </ul>
       <button type="button" disabled={disabled || applied} onClick={() => { onApply(draft); setApplied(true); }}
         className="font-semibold underline disabled:opacity-50">Apply editable filters</button>
-      {applied && <p role="status">Filters applied. Review your settings, then choose Search Routes.</p>}
+      {applied && <p role="status">Filters applied. Confirm your pickup and drop-off on the map or from address results before searching.</p>}
     </div> : <p role="status">No supported filters found. Edit the trip fields below or try the example wording.</p>)}
   </section>;
 }

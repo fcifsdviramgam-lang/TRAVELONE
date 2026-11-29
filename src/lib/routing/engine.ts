@@ -14,7 +14,7 @@ import {
   resolveHub,
   type CityHub,
 } from "@/lib/providers/hubs";
-import { buildUberDeepLink, buildOlaWebLink, buildRapidoWebLink } from "@/lib/format";
+import { buildOlaWebLink, buildRapidoWebLink } from "@/lib/format";
 
 export interface PartnerRouteFeed {
   id: string;
@@ -69,8 +69,8 @@ function estimateLocalFare(mode: TransportMode, distKm: number, pax: number): nu
   }
 }
 
-function makeExternalRideUrl(mode: TransportMode, destination: string): string | undefined {
-  if (mode === "cab") return buildUberDeepLink(destination);
+function makeExternalRideUrl(mode: TransportMode): string | undefined {
+  if (mode === "cab") return "https://m.uber.com/";
   if (mode === "auto") return buildOlaWebLink();
   if (mode === "bike_taxi") return buildRapidoWebLink();
   if (mode === "train") return "https://www.irctc.co.in/nget/train-search";
@@ -128,7 +128,7 @@ function buildSegment(params: {
     externalBookingUrl:
       params.dataSource === "partner_db"
         ? undefined
-        : makeExternalRideUrl(params.mode, params.toName),
+        : makeExternalRideUrl(params.mode),
     partnerRouteId: params.partnerRouteId,
     fromName: params.fromName,
     toName: params.toName,
@@ -267,6 +267,8 @@ export function planMultimodalJourneys(
   const oHub = req.originPoint ? findNearestHubByCoords(req.originPoint.lat, req.originPoint.lng) : originHub;
   const dHub = req.destinationPoint ? findNearestHubByCoords(req.destinationPoint.lat, req.destinationPoint.lng) : destinationHub;
   const destIsAirport = wantsAirport && !req.destinationPoint;
+  const exactDoors = !!(req.originPoint && req.destinationPoint);
+  const intercity = !exactDoors || oHub.key !== dHub.key;
   const crowKm = Math.max(req.originPoint || req.destinationPoint ? 0.2 : 8, haversineKm(
     req.originPoint?.lat ?? oHub.lat, req.originPoint?.lng ?? oHub.lng,
     req.destinationPoint?.lat ?? dHub.lat, req.destinationPoint?.lng ?? dHub.lng,
@@ -284,15 +286,17 @@ export function planMultimodalJourneys(
     ? 0.4
     : Math.max(2.5, haversineKm(dHub.railLat, dHub.railLng, dDoorLat, dDoorLng));
 
+  const busPickupKm = Math.max(0.2, haversineKm(oDoorLat, oDoorLng, oHub.busLat, oHub.busLng) * 1.25);
+  const busDropoffKm = Math.max(0.2, haversineKm(dHub.busLat, dHub.busLng, dDoorLat, dDoorLng) * 1.25);
   const candidates: CompleteJourneyOption[] = [];
 
   // -------------------------------------------------------------------------
   // OPTION 1: TRAIN MULTIMODAL (Auto/Cab -> Rail Jn -> Express Train -> Cab/Metro)
   // -------------------------------------------------------------------------
-  {
+  if (intercity) {
     const segs: JourneySegment[] = [];
     const firstMode: TransportMode =
-      req.accessibleOnly || req.luggage === "heavy" || req.seniors > 0 ? "cab" : "auto";
+      req.accessibleOnly || req.luggage === "heavy" || req.seniors > 0 || (req.originPoint && firstMileKm > 12) ? "cab" : "auto";
     const s1 = buildSegment({
       id: "trn-1",
       order: 1,
@@ -349,7 +353,7 @@ export function planMultimodalJourneys(
     segs.push(s2);
 
     const lastDepart = addMinutes(s2.scheduledArriveAt, s2.transferBufferMin);
-    const lastMode: TransportMode = dHub.hasMetro && !destIsAirport && req.luggage !== "heavy" ? "metro" : "cab";
+    const lastMode: TransportMode = !req.destinationPoint && dHub.hasMetro && !destIsAirport && req.luggage !== "heavy" ? "metro" : "cab";
     const destTransferKm = haversineKm(dHub.railLat, dHub.railLng, dDoorLat, dDoorLng);
     const s3 = buildSegment({
       id: "trn-3",
@@ -395,7 +399,7 @@ export function planMultimodalJourneys(
   // -------------------------------------------------------------------------
   // OPTION 2: FLIGHT MULTIMODAL (Cab/Shuttle -> Nearest Airport -> Flight -> Airport Cab/Metro)
   // -------------------------------------------------------------------------
-  if (crowKm >= 160) {
+  if (intercity && crowKm >= 160) {
     const oAirHub = findNearestAirportHub(oHub);
     const dAirHub = findNearestAirportHub(dHub);
     if (oAirHub.key !== dAirHub.key && oAirHub.airportLat && dAirHub.airportLat) {
@@ -404,13 +408,14 @@ export function planMultimodalJourneys(
         6,
         haversineKm(oDoorLat, oDoorLng, oAirHub.airportLat, oAirHub.airportLng!)
       );
+      const airportPickupMode = req.originPoint || toAirportKm > 35 ? "cab" : "shuttle";
       const s1 = buildSegment({
         id: "flt-1",
         order: 1,
         role: "first_mile",
-        mode: toAirportKm > 35 ? "cab" : "shuttle",
+        mode: airportPickupMode,
         providerName:
-          toAirportKm > 35
+          airportPickupMode === "cab"
             ? "Intercity Airport Cab (Uber/Ola Demo Est.)"
             : "Airport Express Shuttle (Demo Est.)",
         isAc: true,
@@ -426,7 +431,7 @@ export function planMultimodalJourneys(
         durationMin: Math.max(25, ((toAirportKm * 1.15) / 48) * 60),
         transferBufferMin: TRANSPORT_MODES.flight.minTransferBufferMin, // Mandatory 90-min airport security buffer
         departIso: startIso,
-        fareInr: estimateLocalFare(toAirportKm > 35 ? "cab" : "shuttle", toAirportKm * 1.15, pax),
+        fareInr: estimateLocalFare(airportPickupMode, toAirportKm * 1.15, pax),
         cancellationPolicy: "Free cancellation up to 1 hour prior to pickup.",
       });
       segs.push(s1);
@@ -514,15 +519,17 @@ export function planMultimodalJourneys(
   // -------------------------------------------------------------------------
   // OPTION 3: BUDGET STATE BUS + E-RICKSHAW / BIKE TAXI (Cheapest & Eco)
   // -------------------------------------------------------------------------
-  {
+  if (intercity) {
     const segs: JourneySegment[] = [];
-    const firstMode: TransportMode = req.luggage === "heavy" || req.seniors > 0 ? "e_rickshaw" : "bike_taxi";
+    const firstMode: TransportMode = req.originPoint
+      ? (pax > 1 || req.luggage === "heavy" || req.seniors > 0 || busPickupKm > 12 || req.accessibleOnly ? "cab" : "auto")
+      : req.luggage === "heavy" || req.seniors > 0 ? "e_rickshaw" : "bike_taxi";
     const s1 = buildSegment({
       id: "bus-1",
       order: 1,
       role: "first_mile",
       mode: firstMode,
-      providerName: firstMode === "bike_taxi" ? "Rapido Bike Taxi (Demo Est.)" : "E-Rickshaw Feeder (Demo Est.)",
+      providerName: firstMode === "bike_taxi" ? "Rapido Bike Taxi (Demo Est.)" : firstMode === "cab" ? "Local Cab (Demo Est.)" : firstMode === "auto" ? "Local Auto (Demo Est.)" : "E-Rickshaw Feeder (Demo Est.)",
       isAc: false,
       refundable: true,
       dataSource: "demo_adapter",
@@ -532,11 +539,11 @@ export function planMultimodalJourneys(
       fromLng: oDoorLng,
       toLat: oHub.busLat,
       toLng: oHub.busLng,
-      distanceKm: firstMileKm,
-      durationMin: Math.max(10, (firstMileKm / 26) * 60),
+      distanceKm: busPickupKm,
+      durationMin: Math.max(10, (busPickupKm / 26) * 60),
       transferBufferMin: TRANSPORT_MODES.govt_bus.minTransferBufferMin,
       departIso: startIso,
-      fareInr: estimateLocalFare(firstMode, firstMileKm, pax),
+      fareInr: estimateLocalFare(firstMode, busPickupKm, pax),
       cancellationPolicy: "Instant free cancellation before pickup.",
     });
     segs.push(s1);
@@ -570,13 +577,13 @@ export function planMultimodalJourneys(
     });
     segs.push(s2);
 
-    const lastMode: TransportMode = req.luggage === "heavy" ? "auto" : "e_rickshaw";
+    const lastMode: TransportMode = req.destinationPoint ? "cab" : req.luggage === "heavy" ? "auto" : "e_rickshaw";
     const s3 = buildSegment({
       id: "bus-3",
       order: 3,
       role: "last_mile",
       mode: lastMode,
-      providerName: lastMode === "auto" ? "Local Auto-Rickshaw (Demo Est.)" : "Electric Rickshaw (Demo Est.)",
+      providerName: lastMode === "cab" ? "Local Cab (Demo Est.)" : lastMode === "auto" ? "Local Auto-Rickshaw (Demo Est.)" : "Electric Rickshaw (Demo Est.)",
       isAc: false,
       refundable: true,
       dataSource: "demo_adapter",
@@ -586,11 +593,11 @@ export function planMultimodalJourneys(
       fromLng: dHub.busLng,
       toLat: dDoorLat,
       toLng: dDoorLng,
-      distanceKm: lastMileKm,
-      durationMin: Math.max(12, (lastMileKm / 20) * 60),
+      distanceKm: busDropoffKm,
+      durationMin: Math.max(12, (busDropoffKm / 20) * 60),
       transferBufferMin: 0,
       departIso: addMinutes(s2.scheduledArriveAt, s2.transferBufferMin),
-      fareInr: estimateLocalFare(lastMode, lastMileKm, pax),
+      fareInr: estimateLocalFare(lastMode, busDropoffKm, pax),
       cancellationPolicy: "Pay locally / free cancel.",
     });
     segs.push(s3);
@@ -613,14 +620,15 @@ export function planMultimodalJourneys(
   // OPTION 4: DIRECT DOOR-TO-DOOR CAB (Zero Transfers, Family / Senior / Accessible)
   // -------------------------------------------------------------------------
   if (roadKm <= 750) {
-    const cabMin = Math.max(25, Math.round((roadKm / 56) * 60));
-    const cabFare = Math.round((450 + roadKm * 16.5) * Math.max(1, Math.ceil(pax / 4)));
+    const localRide = !intercity;
+    const cabMin = Math.max(localRide ? 8 : 25, Math.round((roadKm / (localRide ? 24 : 56)) * 60));
+    const cabFare = localRide ? estimateLocalFare("cab", roadKm, pax) : Math.round((450 + roadKm * 16.5) * Math.max(1, Math.ceil(pax / 4)));
     const s1 = buildSegment({
       id: "cab-direct-1",
       order: 1,
       role: "main",
       mode: "cab",
-      providerName: "Direct Intercity AC Cab (Sedan/SUV Demo Est.)",
+      providerName: localRide ? "Direct Local Cab (Demo Est.)" : "Direct Intercity AC Cab (Sedan/SUV Demo Est.)",
       travelClass: pax > 4 ? "AC SUV (6-Seater)" : "AC Sedan",
       isAc: true,
       refundable: true,
@@ -653,17 +661,32 @@ export function planMultimodalJourneys(
     );
   }
 
+  if (!intercity && roadKm <= 15 && pax <= 3 && !req.accessibleOnly && req.luggage !== "heavy") {
+    candidates.push(assembleJourney({
+      id: `j-directauto-${oHub.key}`, category: "Cheapest", originLabel: req.origin, destinationLabel: req.destination,
+      luggage: req.luggage, explanation: "An estimated local auto ride without transfers. Check your area and pickup point with the provider.",
+      segments: [buildSegment({
+        id: "auto-direct-1", order: 1, role: "main", mode: "auto",
+        providerName: "Direct Local Auto (Demo Est.)", isAc: false, refundable: false, dataSource: "demo_adapter",
+        fromName: req.origin, toName: req.destination, fromLat: oDoorLat, fromLng: oDoorLng,
+        toLat: dDoorLat, toLng: dDoorLng, distanceKm: roadKm, durationMin: Math.max(8, roadKm * 3),
+        transferBufferMin: 0, departIso: startIso, fareInr: estimateLocalFare("auto", roadKm, pax),
+        cancellationPolicy: "Check with the ride provider.",
+      })],
+    }));
+  }
+
   // -------------------------------------------------------------------------
   // OPTION 5: OVERNIGHT PRIVATE AC SLEEPER BUS
   // -------------------------------------------------------------------------
-  if (roadKm >= 180) {
-    const overnightStart = makeStartIso(req.travelDate, "21:30");
+  const overnightStart = makeStartIso(req.travelDate, "21:30");
+  if (intercity && roadKm >= 180 && (!exactDoors || overnightStart >= startIso)) {
     const s1 = buildSegment({
       id: "ov-1",
       order: 1,
       role: "first_mile",
-      mode: "auto",
-      providerName: "Evening Auto / Cab (Demo Est.)",
+      mode: req.originPoint ? "cab" : "auto",
+      providerName: req.originPoint ? "Evening Cab (Demo Est.)" : "Evening Auto (Demo Est.)",
       isAc: false,
       refundable: true,
       dataSource: "demo_adapter",
@@ -673,11 +696,11 @@ export function planMultimodalJourneys(
       fromLng: oDoorLng,
       toLat: oHub.busLat,
       toLng: oHub.busLng,
-      distanceKm: firstMileKm,
-      durationMin: 16,
+      distanceKm: busPickupKm,
+      durationMin: Math.max(12, (busPickupKm / 24) * 60),
       transferBufferMin: 20,
       departIso: overnightStart,
-      fareInr: estimateLocalFare("auto", firstMileKm, pax),
+      fareInr: estimateLocalFare(req.originPoint ? "cab" : "auto", busPickupKm, pax),
       cancellationPolicy: "Free cancellation before pickup.",
     });
 
@@ -721,11 +744,11 @@ export function planMultimodalJourneys(
       fromLng: dHub.busLng,
       toLat: dDoorLat,
       toLng: dDoorLng,
-      distanceKm: lastMileKm,
-      durationMin: 18,
+      distanceKm: busDropoffKm,
+      durationMin: Math.max(12, (busDropoffKm / 28) * 60),
       transferBufferMin: 0,
       departIso: addMinutes(s2.scheduledArriveAt, s2.transferBufferMin),
-      fareInr: estimateLocalFare("cab", lastMileKm, pax),
+      fareInr: estimateLocalFare("cab", busDropoffKm, pax),
       cancellationPolicy: "Standard ride cancellation.",
     });
 
@@ -746,7 +769,7 @@ export function planMultimodalJourneys(
   // -------------------------------------------------------------------------
   // OPTION 6: ECO-FRIENDLY WALK + TRAIN / METRO / FERRY
   // -------------------------------------------------------------------------
-  {
+  if (!req.originPoint && !req.destinationPoint) {
     const walkKm = 0.5;
     const s1 = buildSegment({
       id: "eco-1",
@@ -840,7 +863,7 @@ export function planMultimodalJourneys(
   // -------------------------------------------------------------------------
   // LIVE APPROVED PARTNER DATABASE ROUTES (Partner Portal integration!)
   // -------------------------------------------------------------------------
-  for (const pr of partnerRoutes) {
+  for (const pr of intercity ? partnerRoutes : []) {
     const oMatch =
       pr.originCity.toLowerCase().includes(oHub.city.toLowerCase()) ||
       oHub.city.toLowerCase().includes(pr.originCity.toLowerCase());

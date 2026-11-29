@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
-import HomeSearchPanel from "@/components/HomeSearchPanel";
 import PublicThemeToggle from "@/components/PublicThemeToggle";
 import CosPaletteSwitcher from "@/components/CosPaletteSwitcher";
 import { TRANSPORT_MODES } from "@/lib/providers/types";
@@ -92,15 +91,16 @@ export default async function HomePage() {
           </div>
 
           <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight max-w-4xl mx-auto text-slate-900 dark:text-white leading-[1.1]">
-            Your Journey. Every Mode.{" "}
-            <span className="cos-accent-text">One Platform.</span>
+            From your door{" "}
+            <span className="cos-accent-text">to their door.</span>
           </h1>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto">
-            Plan your entire journey from your doorstep to your destination using flights, trains, buses, taxis, metros and more.
+            Pick a home, office, hotel, or any destination on the map. Compare a direct ride with a trip that connects local rides to a train, bus, or flight.
           </p>
 
-          <div className="pt-3">
-            <HomeSearchPanel />
+          <div className="pt-3 flex flex-wrap justify-center gap-3">
+            <Link href="/plan" className="cos-btn-primary px-6 py-3 text-sm">Plan a door-to-door trip <ArrowRight className="w-4 h-4" /></Link>
+            <Link href="/saved-journeys" className="cos-btn-secondary px-5 py-3 text-sm">Saved journeys</Link>
           </div>
         </section>
 
