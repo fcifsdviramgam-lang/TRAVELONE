@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { formatINR, formatDateIST } from "@/lib/format";
 import { TRANSPORT_MODES, type TransportMode } from "@/lib/providers/types";
+import { trackerLegLabel } from "@/lib/booking/availability-display";
 import type { ConnectionRiskAssessment } from "@/lib/disruption/engine";
 
 interface BookingDetail {
@@ -194,7 +195,9 @@ export default function LiveBookingDetailPage({
             </h1>
             <p className="text-sm text-slate-500">
               {booking.originAddress} → {booking.destinationAddress} •{" "}
-              <strong className="uppercase">{booking.status.replace("_", " ")}</strong> •{" "}
+              <strong>{booking.status === "confirmed"
+                ? "Itinerary saved · verify reservations below"
+                : booking.status.replaceAll("_", " ")}</strong> •{" "}
               {booking.connectionType === "protected" ? "Direct / Protected" : "Self-Transfer"}
             </p>
           </div>
@@ -280,11 +283,11 @@ export default function LiveBookingDetailPage({
                 <span className="font-semibold text-sm">{s.providerName}</span>
                 {s.providerBookingRef && (
                   <span className="font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                    Ref: {s.providerBookingRef}
+                    {s.dataSource === "demo_adapter" || /^SBX-/i.test(s.providerBookingRef) ? "Demo ref" : "Recorded ref"}: {s.providerBookingRef}
                   </span>
                 )}
                 <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 uppercase text-[10px] font-bold">
-                  {s.status.replace("_", " ")}
+                  {trackerLegLabel(s)}
                 </span>
               </div>
               <p>

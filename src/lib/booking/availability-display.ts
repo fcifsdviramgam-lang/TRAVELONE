@@ -10,3 +10,15 @@ export const availabilityText: Record<LegStatus, string> = {
   check_failed: "Partner inventory could not be checked",
   departed: "Estimated departure time has passed",
 };
+
+/** Stored demo references and partner inventory records are not provider-issued tickets. */
+export function trackerLegLabel(leg: { status: string; dataSource: string; providerBookingRef?: string | null }) {
+  if (["failed", "cancelled"].includes(leg.status)) return leg.status;
+  if (leg.dataSource === "demo_adapter" || /^SBX-/i.test(leg.providerBookingRef || "")) {
+    return "Demo only · not a ticket";
+  }
+  if (leg.dataSource === "partner_db") return "Partner record · verify with operator";
+  if (leg.dataSource === "external_deeplink" || leg.status === "external_required") return "Book with provider";
+  if (leg.status === "confirmed") return "Confirmation not verified";
+  return leg.status.replaceAll("_", " ");
+}

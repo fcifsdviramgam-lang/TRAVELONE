@@ -354,4 +354,5 @@ export interface JourneySearchRequest {
   maxTransfers?: number;
   maxWalkKm?: number;
   weatherExtraBufferMin?: number;
+  strictFilters?: boolean;
 }

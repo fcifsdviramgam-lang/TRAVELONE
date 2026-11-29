@@ -957,7 +957,7 @@ export function planMultimodalJourneys(
 
   // Track whether strict filters had zero exact matches so callers can warn the user transparently
   const filtersRelaxed = filtered.length === 0;
-  if (filtersRelaxed) filtered = candidates;
+  if (filtersRelaxed && !req.strictFilters) filtered = candidates;
 
   // Deterministic multi-objective tagging (organic winners never hijacked by sponsored listings)
   const organic = filtered.filter((j) => !j.isSponsored);
@@ -1050,7 +1050,9 @@ export function planMultimodalJourneysDetailed(
     journeys: all,
     filtersRelaxed: !strictlyMatches,
     relaxedNotice: !strictlyMatches
-      ? "No routes matched all strict filter criteria (budget, accessibility, transfer cap, or excluded modes). Showing closest available alternatives instead."
+      ? (req.strictFilters
+        ? "No routes match your filters. Edit your preferences and search again; no filters were relaxed."
+        : "No routes matched all strict filter criteria (budget, accessibility, transfer cap, or excluded modes). Showing closest available alternatives instead.")
       : null,
   };
 }

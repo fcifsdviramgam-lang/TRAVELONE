@@ -24,6 +24,9 @@ import JourneyMap from "@/components/JourneyMap";
 import FluidCloudPill from "@/components/FluidCloudPill";
 import PlannerPlaceInput from "@/components/PlannerPlaceInput";
 import PlannerRecommendation from "@/components/PlannerRecommendation";
+import PlannerTripBrief from "@/components/PlannerTripBrief";
+import type { TripBrief } from "@/lib/routing/trip-brief";
+import { backupFor, connectionsFor } from "@/lib/routing/connection-review";
 import JourneyAvailability from "@/components/JourneyAvailability";
 import { doorPointSchema, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
 import {
@@ -113,6 +116,8 @@ function PlannerInner() {
   const [accessibleOnly, setAccessibleOnly] = useState(false);
   const [avoidFlights, setAvoidFlights] = useState(false);
   const [maxTransfers, setMaxTransfers] = useState("");
+  const [maxWalkKm, setMaxWalkKm] = useState("");
+  const [searchedRoundTrip, setSearchedRoundTrip] = useState(false);
   const [filterMode, setFilterMode] = useState<string>(searchParams.get("preferredMode") || "");
 
   const [journeys, setJourneys] = useState<CompleteJourneyOption[]>([]);
@@ -173,9 +178,26 @@ function PlannerInner() {
     heading?.scrollIntoView({ block: "nearest" });
   }, [reviewJourney]);
 
+  function applyTripBrief(draft: TripBrief) {
+    if (draft.origin && draft.destination) {
+      if (draft.origin !== origin) { setOrigin(draft.origin); setOriginPoint(null); }
+      if (draft.destination !== destination) { setDestination(draft.destination); setDestinationPoint(null); }
+    }
+    if (draft.budgetInr !== undefined) setBudgetInr(String(draft.budgetInr));
+    if (draft.maxWalkKm !== undefined) setMaxWalkKm(String(draft.maxWalkKm));
+    if (draft.maxTransfers !== undefined) setMaxTransfers(String(draft.maxTransfers));
+    if (draft.accessibleOnly) setAccessibleOnly(true);
+    if (draft.avoidFlights) { setAvoidFlights(true); if (filterMode === "flight") setFilterMode(""); }
+    setReviewJourney(null);
+    setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
+    setRecommendationToken(null); setReturnRecommendationToken(null);
+    setRelaxedNotice(null); setWeather(null); setDisclaimer(""); setSearchedRoundTrip(false);
+  }
+
   const runSearch = async () => {
     if (loading || !origin.trim() || !destination.trim()) return;
     setLoading(true);
+    setSearchedRoundTrip(false);
     setReviewJourney(null);
     setRecommendationToken(null); setReturnRecommendationToken(null);
     setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
@@ -189,6 +211,7 @@ function PlannerInner() {
           originPoint: originPoint ?? undefined,
           destinationPoint: destinationPoint ?? undefined,
           requireKnownLocations: true,
+          strictFilters: true,
           destination: destination.trim(),
           tripType,
           travelDate,
@@ -202,12 +225,14 @@ function PlannerInner() {
           budgetInr: budgetInr ? Number(budgetInr) : undefined,
           accessibleOnly,
           maxTransfers: maxTransfers !== "" ? Number(maxTransfers) : undefined,
+          maxWalkKm: maxWalkKm !== "" ? Number(maxWalkKm) : undefined,
           preferredModes: filterMode ? [filterMode as TransportMode] : undefined,
           avoidModes: avoidFlights ? ["flight"] : undefined,
         }),
       });
       if (res.ok) {
         const data = await res.json();
+        setSearchedRoundTrip(tripType === "round_trip");
         setJourneys(data.journeys || []);
         setRecommendationToken(data.recommendationToken || null);
         setReturnRecommendationToken(data.returnRecommendationToken || null);
@@ -253,11 +278,14 @@ function PlannerInner() {
     });
   };
 
-  const activeList = activeLegView === "return" && returnJourneys.length ? returnJourneys : journeys;
-  const activeRecommendation = activeLegView === "return" && returnJourneys.length
+  const activeList = activeLegView === "return" ? returnJourneys : journeys;
+  const activeRecommendation = activeLegView === "return"
     ? returnRecommendationToken : recommendationToken;
   const selectedJourney = activeList.find((j) => j.id === selectedId) || activeList[0] || null;
   const comparedJourneys = activeList.filter((j) => compareIds.includes(j.id));
+  const reviewGroup = reviewJourney
+    ? multiCityLegs.find(leg => leg.options.includes(reviewJourney))?.options ?? activeList : [];
+  const backup = reviewJourney ? backupFor(reviewJourney, reviewGroup) : undefined;
 
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100">
@@ -328,6 +356,7 @@ function PlannerInner() {
           }}
           className="cos-glass rounded-[26px] p-5 space-y-3.5 shadow-cos-soft"
         >
+          <PlannerTripBrief disabled={loading} onApply={applyTripBrief} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="cos-segment text-xs font-semibold">
               {[
@@ -432,7 +461,7 @@ function PlannerInner() {
                   <option value="">Any Xfer</option>
                   <option value="0">0 Xfer</option>
                   <option value="1">Max 1</option>
-                  <option value="2">Max 2</option>
+                  {[2, 3, 4, 5, 6].map(count => <option key={count} value={count}>Max {count}</option>)}
                 </select>
               </div>
             </div>
@@ -532,14 +561,21 @@ function PlannerInner() {
               <span>Accessible / Wheelchair Only</span>
             </label>
             <div className="inline-flex items-center gap-1.5">
-              <span>Budget Cap (₹):</span>
+              <label htmlFor="plan-budget">Budget Cap (₹):</label>
               <input
                 type="number"
+                id="plan-budget" min={0} step="0.01"
                 value={budgetInr}
                 onChange={(e) => setBudgetInr(e.target.value)}
                 placeholder="Any"
                 className="w-24 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
               />
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <label htmlFor="plan-walk">Max walking (km):</label>
+              <input id="plan-walk" type="number" min={0} max={10} step="any" value={maxWalkKm}
+                onChange={e => setMaxWalkKm(e.target.value)} placeholder="Any"
+                className="w-20 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs" />
             </div>
             <div className="inline-flex items-center gap-1.5">
               <span>Adults:</span>
@@ -602,7 +638,7 @@ function PlannerInner() {
         </div>
 
         {/* Round-Trip Outbound / Return Switcher */}
-        {tripType === "round_trip" && returnJourneys.length > 0 && (
+        {tripType === "round_trip" && searchedRoundTrip && (
           <div className="flex gap-2">
             <button
               onClick={() => {
@@ -639,7 +675,11 @@ function PlannerInner() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-7 space-y-4">
             {reviewJourney && <JourneyAvailability key={reviewJourney.availabilityToken}
-              journey={reviewJourney} onClose={() => setReviewJourney(null)} />}
+              journey={reviewJourney} currency={currency} backup={backup} onReviewBackup={(option) => {
+                setSelectedId(option.id); setReviewJourney(option);
+              }} onClose={() => setReviewJourney(null)} />}
+            {activeLegView === "return" && activeList.length === 0 && !loading &&
+              <p className="cos-card p-4 text-sm">No return options matched your filters. Adjust them and search again.</p>}
             {activeRecommendation && activeList.length > 1 && (
               <PlannerRecommendation key={`${activeLegView}:${activeRecommendation}`} token={activeRecommendation}
                 options={activeList} currency={currency} relaxed={activeLegView === "outbound" && !!relaxedNotice}
@@ -648,6 +688,8 @@ function PlannerInner() {
             {activeList.map((j, index) => {
               const isSelected = selectedJourney?.id === j.id;
               const isCompared = compareIds.includes(j.id);
+              const connections = connectionsFor(j.segments);
+              const tight = connections.filter(c => c.tight).length;
               return (
                 <div
                   key={j.id}
@@ -677,11 +719,15 @@ function PlannerInner() {
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
-                        {j.connectionType === "protected" ? "Direct / Protected" : "Self-Transfer"}
+                        {j.transfersCount === 0 ? "Direct" : "Separate legs"}
                       </span>
+                      {tight > 0 && <span className="rounded-full bg-amber-100 text-amber-950 px-2 py-0.5 text-[10px] font-semibold">
+                        {tight} transfer{tight > 1 ? "s" : ""} to verify
+                      </span>}
                     </div>
                     <div className="text-right">
                       <p className="text-xl font-extrabold">{formatMoney(j.totalFareInr, currency)}</p>
+                      <p className="text-[11px] text-slate-500">{j.priceVerificationStatus === "partner_verified" ? "Listed total" : "Estimated total"}</p>
                       <p className="text-[11px] text-slate-500">
                         {formatTimeIST(j.departureAt)} → {formatTimeIST(j.arrivalAt)}
                       </p>
@@ -699,7 +745,7 @@ function PlannerInner() {
                         </span>
                         {idx < j.segments.length - 1 && (
                           <span className="text-[10px] text-slate-500 font-medium">
-                            → ({s.transferBufferMin}m) →
+                            → ({connections.find(c => c.order === idx)?.gapMinutes ?? s.transferBufferMin}m planned) →
                           </span>
                         )}
                       </React.Fragment>
@@ -770,6 +816,7 @@ function PlannerInner() {
                     {leg.recommendationToken && leg.options.length > 1 && <PlannerRecommendation
                       key={leg.recommendationToken} token={leg.recommendationToken} options={leg.options}
                       currency={currency} onReview={setReviewJourney} />}
+                    {leg.options.length === 0 && <p className="text-xs">No options for this leg match your filters.</p>}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                       {leg.options.map((opt, index) => (
                         <div

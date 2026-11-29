@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { connectionsFor } from "@/lib/routing/connection-review";
+import { formatMoney, type CurrencyCode } from "@/lib/currency";
 import { RideProviderHandoff } from "./RideProviderHandoff";
 import { availabilityText, type LegStatus } from "@/lib/booking/availability-display";
 import { TRANSPORT_MODES, type CompleteJourneyOption, type TransportMode } from "@/lib/providers/types";
@@ -14,12 +16,14 @@ const bookingSearch: Partial<Record<TransportMode, { label: string; href: string
 };
 type Check = { status: LegStatus; order: number };
 
-export default function JourneyAvailability({ journey, onClose }: {
-  journey: CompleteJourneyOption; onClose: () => void;
+export default function JourneyAvailability({ journey, onClose, backup, onReviewBackup, currency }: {
+  journey: CompleteJourneyOption; onClose: () => void; currency: CurrencyCode;
+  backup?: CompleteJourneyOption; onReviewBackup: (option: CompleteJourneyOption) => void;
 }) {
   const [results, setResults] = useState<Check[] | null>(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const connections = connectionsFor(journey.segments);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -45,6 +49,10 @@ export default function JourneyAvailability({ journey, onClose }: {
         <button type="button" className="text-xs underline" onClick={onClose}>Close</button>
       </div>
       <p className="text-xs"><strong>{journey.category}:</strong> {journey.originLabel} → {journey.destinationLabel}</p>
+      <div className="rounded-lg bg-slate-50 dark:bg-slate-800 p-2 text-xs">
+        <p><strong>{journey.priceVerificationStatus === "partner_verified" ? "Listed trip total" : "Estimated trip total"}: {formatMoney(journey.totalFareInr, currency)}</strong></p>
+        <p>Before you approve payment, check the final price, fees and cancellation terms with each operator.</p>
+      </div>
       <p className="text-xs text-slate-600 dark:text-slate-300">
         This check does not book or charge you. Approve and pay only on the provider’s booking page after verifying all required legs.
       </p>
@@ -63,12 +71,20 @@ export default function JourneyAvailability({ journey, onClose }: {
                 : "This journey is not fully verified. See the next step for each leg."}
           </p>
           <ol className="space-y-2">
-            {journey.segments.map(leg => {
+            {journey.segments.map((leg, index) => {
+              const connection = connections[index]?.order === index ? connections[index] : connections.find(c => c.order === index);
               const status = results.find(r => r.order === leg.segmentOrder)?.status || "check_failed";
               const external = status === "external_check" ? bookingSearch[leg.mode] : undefined;
               return <li key={leg.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs space-y-1">
-                <p className="font-semibold">{leg.segmentOrder}. {TRANSPORT_MODES[leg.mode].shortLabel}: {leg.fromName} → {leg.toName}</p>
-                <p className="text-slate-600 dark:text-slate-300">Suggested departure: {formatProposedPickupIST(leg.scheduledDepartAt)}</p>
+                <div className="flex flex-wrap gap-x-2 gap-y-1">
+                  <p className="font-semibold">{leg.segmentOrder}. {TRANSPORT_MODES[leg.mode].shortLabel}</p>
+                  <span className="font-semibold rounded bg-slate-100 dark:bg-slate-800 px-1.5">
+                    {status === "no_reservation" ? "No booking needed" : "Not booked here"}
+                  </span>
+                </div>
+                <p>Pickup: {leg.fromName} · {formatProposedPickupIST(leg.scheduledDepartAt)}</p>
+                <p>Drop-off: {leg.toName} · {formatProposedPickupIST(leg.scheduledArriveAt)}</p>
+                <p>{leg.priceStatus === "confirmed_partner" ? "Listed fare" : "Estimated fare"}: {formatMoney(leg.fareInr, currency)}</p>
                 <p className="font-semibold">{availabilityText[status]}</p>
                 {status === "external_check" && <RideProviderHandoff {...leg} />}
                 {external && <a className="inline-block text-blue-700 dark:text-blue-300 underline"
@@ -76,9 +92,26 @@ export default function JourneyAvailability({ journey, onClose }: {
                 {status === "external_check" && !external && !rideProvidersFor(leg.mode).length &&
                   <p>Use the operator’s website or ticket counter to verify the route, timetable and fare.</p>}
                 {status === "route_inventory_only" && <p>Contact {leg.providerName} for exact boarding, departure and payment details.</p>}
+                {connection && <div className={connection.tight
+                  ? "rounded-lg bg-amber-50 dark:bg-amber-950/50 p-2 mt-2 space-y-1"
+                  : "rounded-lg bg-slate-50 dark:bg-slate-800 p-2 mt-2 space-y-1"}>
+                  <p className="font-semibold">{connection.gapMinutes < 0 ? "Planned legs overlap" :
+                    `${connection.gapMinutes} min until the next leg`}{connection.tight ? " · Verify transfer" : ""}</p>
+                  <p>{connection.changesLocation ? `Arrive at ${connection.arrivalPoint}; depart from ${connection.departurePoint}.` :
+                    `Transfer at ${connection.departurePoint}.`}</p>
+                  <p>Planner’s estimated buffer: {connection.planningBuffer} min. Confirm pickup points, terminals, platforms and check-in times with the operators.</p>
+                </div>}
               </li>;
             })}
           </ol>
+          {connections.some(c => c.tight) && <div className="space-y-1 text-xs">
+            {backup ? <>
+              <p><strong>Compare a backup:</strong> {backup.category}, {formatMoney(backup.totalFareInr, currency)} listed total. It has fewer transfers to verify using the planner’s estimates.</p>
+              <button type="button" className="underline font-semibold" onClick={() => onReviewBackup(backup)}>
+                Review backup option
+              </button>
+            </> : <p>No backup with fewer transfer warnings matches these filters. Verify the connections before booking.</p>}
+          </div>}
           <div className="flex gap-3 text-xs">
             <button type="button" className="underline" onClick={() => retry(attempt + 1)}>Check again</button>
             <button type="button" className="underline" onClick={onClose}>Choose another journey</button>
