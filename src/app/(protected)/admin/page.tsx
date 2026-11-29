@@ -1,4 +1,5 @@
 "use client";
+import { AdminProviderMatrix } from "@/components/AdminProviderMatrix";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -967,6 +968,7 @@ export default function AdminPage() {
           </table>
         </div>
       )}
+      <AdminProviderMatrix />
     </div>
   );
 }
