@@ -171,6 +171,7 @@ function ShellInner({
     { href: "/live", label: t("liveJourneys"), icon: Radio, enabled: true },
     { href: "/wallet", label: "Ticket Wallet", icon: Ticket, enabled: true },
     { href: "/refunds", label: "Refunds", icon: RotateCcw, enabled: true },
+    { href: "/alerts", label: "Price Alerts", icon: Bell, enabled: true },
     { href: "/trips", label: t("trips"), icon: MapPin, enabled: mods.trips },
     { href: "/expenses", label: t("expenses"), icon: ReceiptIndianRupee, enabled: mods.expenses },
     { href: "/approvals", label: t("approvals"), icon: CheckCircle2, enabled: isApprover },
