@@ -10,6 +10,7 @@
    - `CRON_SECRET` (for daily GitHub Actions reminders)
    - `NEXT_PUBLIC_APP_URL` (your live `https://...onrender.com` URL)
    - `GEMINI_API_KEY` or `OPENAI_API_KEY`
+   - MSG91 mobile OTP: `MSG91_AUTH_KEY` and `MSG91_OTP_TEMPLATE_ID` (requires an approved OTP template; Indian SMS delivery also requires applicable DLT entity, sender/header, and template approvals)
    - `PAYMENT_PROVIDER=sandbox` (production checkout deliberately returns an unavailable response while only the sandbox adapter is present)
    - S3-compatible storage: `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (required for document upload/download in production; local Render disk is ephemeral)
    - `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (at least 16 characters) only for the controlled one-time administrator seed

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
 import { normalizePhone, isValidNormalizedPhone } from "@/lib/phone";
-import { sendMobileOtpSms } from "@/lib/sms";
+import { isMsg91Configured, sendMobileOtpSms } from "@/lib/sms";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const reqSchema = z.object({
@@ -28,13 +28,6 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
 
   const normalizedPhone = parsed.data.phone;
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json(
-      { error: "Mobile sign-in is unavailable until an SMS delivery provider is integrated." },
-      { status: 503 }
-    );
-  }
-
   const phoneRl = await checkRateLimit(
     `otp-req-phone:${sha256Hex(normalizedPhone)}`,
     3,
@@ -47,8 +40,15 @@ export async function POST(req: Request) {
     );
   }
 
-  const otp = String(crypto.randomInt(100000, 999999));
-  const otpHash = sha256Hex(`${normalizedPhone}:${otp}`);
+  const msg91Configured = isMsg91Configured();
+  const otp = msg91Configured || process.env.NODE_ENV === "production"
+    ? null
+    : String(crypto.randomInt(100000, 999999));
+  // MSG91 generates and verifies its own OTP. Store a random pending-challenge
+  // marker so the app can enforce its own expiry and consume each login once.
+  const challengeHash = otp
+    ? sha256Hex(`${normalizedPhone}:${otp}`)
+    : sha256Hex(`${normalizedPhone}:msg91:${crypto.randomBytes(32).toString("hex")}`);
   const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
   let user = await prisma.user.findFirst({ where: { phone: normalizedPhone } });
@@ -56,14 +56,14 @@ export async function POST(req: Request) {
     const syntheticEmail = `mobile_${normalizedPhone.replace(/\+/g, "")}@travelone.local`;
     user = await prisma.user.upsert({
       where: { email: syntheticEmail },
-      update: { phone: normalizedPhone, otpCodeHash: otpHash, otpExpiry },
+      update: { phone: normalizedPhone, otpCodeHash: challengeHash, otpExpiry },
       create: {
         email: syntheticEmail,
         phone: normalizedPhone,
         fullName: `Traveler ${normalizedPhone.slice(-4)}`,
         authProvider: "mobile_otp",
         role: "employee",
-        otpCodeHash: otpHash,
+        otpCodeHash: challengeHash,
         otpExpiry,
       },
     });
@@ -73,16 +73,28 @@ export async function POST(req: Request) {
     }
     await prisma.user.update({
       where: { id: user.id },
-      data: { otpCodeHash: otpHash, otpExpiry },
+      data: { otpCodeHash: challengeHash, otpExpiry },
     });
   }
 
-  const sms = await sendMobileOtpSms({ phone: normalizedPhone, otp });
+  const sms = await sendMobileOtpSms({ phone: normalizedPhone, otp: otp ?? "" });
+  if (!sms.delivered && sms.mode !== "dev-preview") {
+    await prisma.user.updateMany({
+      where: { id: user.id, otpCodeHash: challengeHash },
+      data: { otpCodeHash: null, otpExpiry: null },
+    });
+    return NextResponse.json(
+      { error: "Could not send a verification code. Please try again later." },
+      { status: 503 }
+    );
+  }
 
   return NextResponse.json({
     ok: true,
     normalizedPhone,
-    message: "6-digit OTP issued (valid for 10 minutes).",
-    ...(sms.mode === "dev-preview" ? { devOtpPreview: otp } : {}),
+    message: sms.mode === "msg91"
+      ? "Verification code sent. It is valid for 10 minutes."
+      : "6-digit OTP issued (valid for 10 minutes).",
+    ...(sms.mode === "dev-preview" && otp ? { devOtpPreview: otp } : {}),
   });
 }

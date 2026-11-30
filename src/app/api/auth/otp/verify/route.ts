@@ -11,6 +11,7 @@ import {
 } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { isMsg91Configured, verifyMobileOtp } from "@/lib/sms";
 
 const verifySchema = z.object({
   phone: z.string().transform((s) => normalizePhone(s)),
@@ -42,13 +43,12 @@ export async function POST(req: Request) {
     );
   }
 
-  const expectedHash = sha256Hex(`${phone}:${otp}`);
   const now = new Date();
 
   const user = await prisma.user.findFirst({
     where: {
       phone,
-      otpCodeHash: expectedHash,
+      otpCodeHash: { not: null },
       otpExpiry: { gt: now },
       isActive: true,
     },
@@ -58,10 +58,36 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid or expired OTP." }, { status: 401 });
   }
 
+  if (isMsg91Configured()) {
+    const verification = await verifyMobileOtp({ phone, otp });
+    if (verification === "unavailable") {
+      return NextResponse.json(
+        { error: "Mobile verification is temporarily unavailable. Please try again." },
+        { status: 503 }
+      );
+    }
+    if (verification !== "verified") {
+      return NextResponse.json({ error: "Invalid or expired OTP." }, { status: 401 });
+    }
+  } else {
+    // Local development keeps its existing one-time preview code. Production
+    // can never verify a locally generated OTP when MSG91 is not configured.
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json(
+        { error: "Mobile verification is unavailable until the SMS provider is configured." },
+        { status: 503 }
+      );
+    }
+    const expectedHash = sha256Hex(`${phone}:${otp}`);
+    if (user.otpCodeHash !== expectedHash) {
+      return NextResponse.json({ error: "Invalid or expired OTP." }, { status: 401 });
+    }
+  }
+
   const consumed = await prisma.user.updateMany({
     where: {
       id: user.id,
-      otpCodeHash: expectedHash,
+      otpCodeHash: user.otpCodeHash,
       otpExpiry: { gt: now },
       isActive: true,
     },
