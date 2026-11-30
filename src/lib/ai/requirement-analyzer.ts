@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { TransportMode } from "@/lib/providers/types";
+import { indiaDate, indiaTimeMs } from "@/lib/routing/india-time";
+import { parseTripBrief } from "@/lib/routing/trip-brief";
+import { TRANSPORT_MODES, type TransportMode } from "@/lib/providers/types";
+import { INDIAN_HUBS, explicitMumbaiAirport, resolveHub } from "@/lib/providers/hubs";
 
 export interface AnalyzedTravelRequirements {
   pickupAddress: string | null;
@@ -31,13 +34,25 @@ export interface AnalyzedTravelRequirements {
 }
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const tripMode = z.custom<TransportMode>(value => typeof value === "string" && Object.hasOwn(TRANSPORT_MODES, value));
+const tripDate = z.string().refine(date => Number.isFinite(indiaTimeMs(date, "00:00")));
+const tripTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const tripContextSchema = z.object({
+  pickupAddress: z.string().max(200).nullable(), destinationAddress: z.string().max(200).nullable(),
+  departureDate: tripDate, departureTime: tripTime, expectedArrivalTime: tripTime.nullable(),
+  tripType: z.enum(["one_way", "round_trip"]), returnDate: tripDate.nullable(),
+  adults: z.number().int().min(0).max(20), children: z.number().int().min(0).max(15), seniors: z.number().int().min(0).max(15),
+  maxBudgetInr: z.number().positive().max(10_000_000).nullable(),
+  preferredModes: z.array(tripMode).max(18), avoidModes: z.array(tripMode).max(18),
+  luggage: z.enum(["light", "medium", "heavy"]), accessibleOnly: z.boolean(), refundableOnly: z.boolean(),
+  maxWalkKm: z.number().min(0).max(10).nullable(), maxTransfers: z.number().int().min(0).max(6).nullable(),
+});
 
 function resolveNextWeekday(dayName: string): string {
   const target = WEEKDAYS.indexOf(dayName.toLowerCase());
   const now = new Date();
-  if (target === -1) return new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
-  const diff = (target - now.getDay() + 7) % 7 || 7;
-  return new Date(now.getTime() + diff * 86400_000).toISOString().slice(0, 10);
+  const weekday = new Date(indiaDate(now)).getUTCDay();
+  return indiaDate(now, (target - weekday + 7) % 7 || 7);
 }
 
 // Hindi / Gujarati city aliases mapped cleanly to canonical Indian city names
@@ -75,7 +90,7 @@ function normalizeMultilingualCities(input: string): string {
   return out;
 }
 
-export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTravelRequirements {
+export function analyzeNaturalLanguageTripRequest(prompt: string, previous?: z.infer<typeof tripContextSchema>): AnalyzedTravelRequirements {
   const clean = normalizeMultilingualCities(prompt.trim());
   const lower = clean.toLowerCase();
 
@@ -88,7 +103,7 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   );
   // Pattern 2: Hinglish/Hindi "X se Y" or "X થી Y"
   const hinglishMatch = !fromToMatch
-    ? clean.match(/([A-Za-z][A-Za-z\s]{1,35}?)\s+(?:se|से|થી)\s+([A-Za-z][A-Za-z\s]{1,35}?)(?:\s+(?:jaana|jana|kal|aaj|tomorrow|today|under|budget|ke|$))/i)
+    ? clean.match(/([A-Za-z][A-Za-z\s]{1,35}?)\s+(?:se|से|થી)\s+([A-Za-z][A-Za-z\s]{1,35}?)(?=\s+(?:jaana|jana|kal|aaj|आज|कल|આજે|કાલે|tomorrow|today|under|budget|ke|sunday|monday|tuesday|wednesday|thursday|friday|saturday)|[,.!?]|$)/i)
     : null;
 
   if (fromToMatch) {
@@ -105,23 +120,20 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   }
 
   // Date parsing (ISO, DD/MM/YYYY, today/aaj, tomorrow/kal, day of week)
-  const tomorrowDate = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
-  const todayDate = new Date().toISOString().slice(0, 10);
-  const isoDateMatch = clean.match(/\b(202\d-\d{2}-\d{2})\b/);
-  const dmyMatch = clean.match(/\b(\d{2})\/(\d{2})\/(202\d)\b/);
+  const explicitDate = clean.match(/\b(\d{4}-\d{2}-\d{2})\b/)?.[1];
+  const dmyMatch = clean.match(/\b(\d{2})\/(\d{2})\/(\d{4})\b/);
   const weekdayMatch = lower.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/);
-
-  let departureDate = tomorrowDate;
-  if (isoDateMatch) departureDate = isoDateMatch[1];
-  else if (dmyMatch) departureDate = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
-  else if (weekdayMatch) departureDate = resolveNextWeekday(weekdayMatch[1]);
-  else if (/\btoday|aaj|आज|આજે\b/i.test(lower)) departureDate = todayDate;
-  else if (lower.includes("day after") || lower.includes("parso")) {
-    departureDate = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
-  }
+  const statedDate = explicitDate || (dmyMatch ? `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` : null);
+  let departureDate = statedDate || (weekdayMatch ? resolveNextWeekday(weekdayMatch[1])
+    : /\b(?:today|aaj)\b|आज|આજે/i.test(lower) ? indiaDate()
+    : /day after|parso|परसों|પરમદિવસ/i.test(lower) ? indiaDate(new Date(), 2)
+    : indiaDate(new Date(), 1));
 
   let departureTime = "07:00";
-  if (lower.includes("evening") || lower.includes("night") || lower.includes("overnight") || lower.includes("raat")) {
+  const explicitDeparture = clean.match(/\b(?:leave|depart|pickup|pick up|start)(?:\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  const parsedDeparture = parseClock(explicitDeparture);
+  if (parsedDeparture) departureTime = parsedDeparture;
+  else if (lower.includes("evening") || lower.includes("night") || lower.includes("overnight") || lower.includes("raat")) {
     departureTime = "21:00";
   } else if (lower.includes("afternoon") || lower.includes("dopahar")) {
     departureTime = "14:00";
@@ -129,39 +141,50 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
     departureTime = "05:30";
   }
 
-  let expectedArrivalTime: string | null = null;
-  const arriveMatch = clean.match(/(?:reach|arrive|before|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
-  if (arriveMatch) {
-    let hr = Number(arriveMatch[1]);
-    const min = arriveMatch[2] || "00";
-    const mer = (arriveMatch[3] || "").toLowerCase();
-    if (mer === "pm" && hr < 12) hr += 12;
-    if (mer === "am" && hr === 12) hr = 0;
-    expectedArrivalTime = `${String(hr).padStart(2, "0")}:${min}`;
+  const briefing = parseTripBrief(clean);
+  const parsedArrivalTime = briefing.requiredArrivalTime ?? parseClock(
+    clean.match(/\b(?:(?:reach|arrive)(?:\s+by|\s+at)?|before|by)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?![\d:/-])/i)
+  );
+  const prior = pickupAddress && destinationAddress ? null : previous;
+  if (prior) {
+    pickupAddress ??= prior.pickupAddress;
+    destinationAddress ??= prior.destinationAddress;
+    if (!statedDate && !weekdayMatch && !/today|tomorrow|day after|aaj|kal|parso|आज|कल|આજે|કાલે/i.test(lower)) {
+      departureDate = prior.departureDate;
+    }
+    if (!parsedDeparture && !/morning|afternoon|evening|night|raat|dopahar/i.test(lower)) {
+      departureTime = prior.departureTime;
+    }
   }
+  if (!prior && !pickupAddress && !destinationAddress && briefing.origin && briefing.destination &&
+      [briefing.origin, briefing.destination].every(place => INDIAN_HUBS.includes(resolveHub(place).hub) || explicitMumbaiAirport(place))) {
+    pickupAddress = briefing.origin;
+    destinationAddress = briefing.destination;
+  }
+  const expectedArrivalTime = parsedArrivalTime ?? prior?.expectedArrivalTime ?? null;
 
   const tripType: "one_way" | "round_trip" =
-    lower.includes("round trip") || lower.includes("round-trip") || lower.includes("return")
+    /\b(?:round[ -]trip|return(?:ing)?)\b/i.test(lower)
       ? "round_trip"
-      : "one_way";
-  const returnDate =
-    tripType === "round_trip"
-      ? new Date(Date.parse(departureDate) + 2 * 86400_000).toISOString().slice(0, 10)
-      : null;
+      : /\bone[ -]way\b/i.test(lower) ? "one_way" : prior?.tripType ?? "one_way";
+  const explicitReturnDate = clean.match(/\breturn(?:ing)?(?:\s+on)?\s+(\d{4}-\d{2}-\d{2})\b/i)?.[1];
+  const validDeparture = Number.isFinite(indiaTimeMs(departureDate, departureTime));
+  const returnDate = tripType === "round_trip" ? explicitReturnDate ?? prior?.returnDate ??
+    (validDeparture ? new Date(Date.parse(departureDate) + 2 * 86_400_000).toISOString().slice(0, 10) : null) : null;
 
-  const paxNumMatch = clean.match(/\b(\d+)\s*(?:passengers|people|persons|adults|travelers|log)\b/i);
   const isFamily = lower.includes("family");
   const isElderly = /elderly|senior|parents|grandparents/i.test(lower);
-
-  let adults = paxNumMatch ? Number(paxNumMatch[1]) : isFamily ? 2 : isElderly ? 0 : 1;
-  const children = isFamily ? 2 : 0;
-  const seniors = isElderly ? 2 : 0;
+  const adultCount = readPassengerCount(clean, "adults?|passengers?|people|persons?|travelers?|log", 20);
+  const childCount = readPassengerCount(clean, "children|child|kids?", 15);
+  const seniorCount = readPassengerCount(clean, "seniors?|elderly(?: passengers?)?", 15);
+  let adults = adultCount ?? (isFamily ? 2 : prior?.adults ?? (isElderly ? 0 : 1));
+  const children = childCount ?? (isFamily ? 2 : prior?.children ?? 0);
+  const seniors = seniorCount ?? (isElderly ? 2 : prior?.seniors ?? 0);
   if (adults === 0 && seniors === 0 && children === 0) adults = 1;
 
-  const budgetMatch = clean.match(
-    /(?:budget(?:\s+is)?|under|within|below|max|ke\s+andar)\s*(?:₹|rs\.?|inr)?\s*([\d,]+)/i
-  );
-  const maxBudgetInr = budgetMatch ? Number(budgetMatch[1].replace(/,/g, "")) : null;
+  const budgetMatch = clean.match(/(?:budget(?:\s+is|\s+of)?|under|within|below|max|ke\s+andar)\s*[:=]?\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?!\d|[,.]\d)/i);
+  const budget = budgetMatch ? Number(budgetMatch[1].replace(/,/g, "")) : null;
+  const maxBudgetInr = briefing.budgetInr ?? (budget !== null && budget > 0 && budget <= 10_000_000 ? budget : prior?.maxBudgetInr ?? null);
 
   const preferredModes: TransportMode[] = [];
   const avoidModes: TransportMode[] = [];
@@ -172,11 +195,11 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   if (/\bcab|taxi\b/i.test(lower)) preferredModes.push("cab");
 
   const preferAc = /\bac\b|air\s*condition/i.test(lower);
-  const preferredClass = lower.includes("1a")
+  const preferredClass = /\b1a\b/i.test(lower)
     ? "1A First AC"
-    : lower.includes("2a")
+    : /\b2a\b/i.test(lower)
     ? "2A AC Tier"
-    : lower.includes("3a")
+    : /\b3a\b/i.test(lower)
     ? "3A AC Tier"
     : lower.includes("business")
     ? "Business"
@@ -187,12 +210,12 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   const accessibleOnly = /wheelchair|accessible|disability|reduced\s+mobility/i.test(lower);
   const minWalk = /minimiz\w*\s+walk|minimal\s+walk|less\s+walk|no\s+walk|elderly|senior/i.test(lower);
   const minWaiting = /minimum\s+wait|less\s+wait|direct|no\s+transfer|minimum\s+transfer/i.test(lower);
-  const refundableOnly = /refundable|free\s+cancel/i.test(lower);
+  const refundableOnly = /\brefundable\b|free\s+cancel/i.test(lower) && !/\bnon[- ]refundable\b/i.test(lower);
   const luggage: "light" | "medium" | "heavy" = /heavy\s+luggage|lot\s+of\s+bags|family/i.test(lower)
     ? "heavy"
     : /backpack|light\s+luggage/i.test(lower)
     ? "light"
-    : "medium";
+    : prior?.luggage ?? "medium";
 
   const foodPreference = lower.includes("jain")
     ? "Jain Meal"
@@ -216,6 +239,11 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
     followUpQuestions.push("What is your destination city, station, airport, or hotel address?");
   }
 
+  if (!validDeparture || indiaTimeMs(departureDate, departureTime) <= Date.now()) {
+    missingEssentialFields.push("departureDate");
+    followUpQuestions.push("What future date and time should you leave (IST)?");
+  }
+
   const summary =
     pickupAddress && destinationAddress
       ? `Parsed ${tripType.replace("_", " ")} trip from ${pickupAddress} to ${destinationAddress} on ${departureDate} (${departureTime} IST) for ${adults + children + seniors} traveler(s)${
@@ -223,7 +251,7 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
         }${expectedArrivalTime ? `, target arrival before ${expectedArrivalTime}` : ""}${
           preferAc ? ", AC preferred" : ""
         }${refundableOnly ? ", refundable only" : ""}.`
-      : "Please provide both pickup and destination locations so TravelOne AI can search live availability.";
+      : "Add the missing trip details to preview planning options.";
 
   return {
     pickupAddress,
@@ -237,16 +265,16 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
     children,
     seniors,
     maxBudgetInr,
-    preferredModes,
-    avoidModes,
+    preferredModes: (preferredModes.length ? preferredModes : prior?.preferredModes ?? []).filter(mode => !avoidModes.includes(mode)),
+    avoidModes: [...new Set([...(prior?.avoidModes ?? []).filter(mode => !preferredModes.includes(mode)), ...avoidModes])],
     preferredClass,
     preferAc,
     luggage,
-    accessibleOnly,
-    maxWalkKm: minWalk ? 0.5 : null,
-    maxTransfers: minWaiting ? 1 : null,
+    accessibleOnly: accessibleOnly || (prior?.accessibleOnly ?? false),
+    maxWalkKm: briefing.maxWalkKm ?? (minWalk ? 0.5 : prior?.maxWalkKm ?? null),
+    maxTransfers: briefing.maxTransfers ?? (minWaiting ? 1 : prior?.maxTransfers ?? null),
     foodPreference,
-    refundableOnly,
+    refundableOnly: refundableOnly || (prior?.refundableOnly ?? false),
     preferredOperators,
     missingEssentialFields,
     followUpQuestions,
@@ -255,123 +283,79 @@ export function analyzeNaturalLanguageTripRequest(prompt: string): AnalyzedTrave
   };
 }
 
+function parseClock(match: RegExpMatchArray | null): string | null {
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] || 0);
+  const meridiem = match[3]?.toLowerCase();
+  if (minute >= 60 || (meridiem ? hour < 1 || hour > 12 : hour >= 24)) return null;
+  if (meridiem) hour = (hour % 12) + (meridiem === "pm" ? 12 : 0);
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function readPassengerCount(text: string, categories: string, max: number): number | null {
+  const words = ["zero", "one", "two", "three", "four", "five"];
+  const value = text.match(new RegExp(`\\b(\\d{1,2}|${words.join("|")})\\s+(?:${categories})\\b`, "i"))?.[1].toLowerCase();
+  if (!value) return null;
+  return Math.min(max, words.includes(value) ? words.indexOf(value) : Number(value));
+}
+
 const llmExtractSchema = z.object({
-  pickupAddress: z.string().nullable().optional(),
-  destinationAddress: z.string().nullable().optional(),
-  departureDate: z.string().regex(/^202\d-\d{2}-\d{2}$/).optional(),
-  departureTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-  expectedArrivalTime: z.string().nullable().optional(),
-  tripType: z.enum(["one_way", "round_trip"]).optional(),
-  adults: z.number().int().min(0).max(20).optional(),
-  children: z.number().int().min(0).max(15).optional(),
-  seniors: z.number().int().min(0).max(15).optional(),
-  maxBudgetInr: z.number().nullable().optional(),
-  refundableOnly: z.boolean().optional(),
-  accessibleOnly: z.boolean().optional(),
-  preferAc: z.boolean().optional(),
-});
+  pickupAddress: z.string().trim().min(2).max(200).nullable().optional(),
+  destinationAddress: z.string().trim().min(2).max(200).nullable().optional(),
+}).strict();
 
-/**
- * Hybrid Analyzer: runs deterministic multi-lingual extraction first, and enhances
- * ambiguous natural-language queries with Gemini/OpenAI JSON extraction when configured.
- * Strictly extracts parameters only — NEVER generates schedules, availability, or fares.
- */
-export async function analyzeTripRequestHybrid(prompt: string): Promise<AnalyzedTravelRequirements> {
+export async function analyzeTripRequestHybrid(
+  prompt: string,
+  useGemini = false
+): Promise<AnalyzedTravelRequirements> {
   const base = analyzeNaturalLanguageTripRequest(prompt);
-  // Only spend an LLM call if API key is present and prompt is complex or missing fields
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  const openaiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!geminiKey && !openaiKey) return base;
+  if (!useGemini || (base.pickupAddress && base.destinationAddress)) return base;
 
-  const today = new Date().toISOString().slice(0, 10);
-  const sysPrompt = `Extract travel search parameters from the user's message (English, Hindi, Gujarati, or Hinglish). Today is ${today}. Return ONLY valid JSON matching:
-{"pickupAddress": string|null, "destinationAddress": string|null, "departureDate": "YYYY-MM-DD", "departureTime": "HH:MM", "expectedArrivalTime": "HH:MM"|null, "tripType": "one_way"|"round_trip", "adults": number, "children": number, "seniors": number, "maxBudgetInr": number|null, "refundableOnly": boolean, "accessibleOnly": boolean, "preferAc": boolean}
-Never invent locations that are not implied by the user.`;
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) return base;
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
   try {
-    let rawJsonText = "";
-    if (geminiKey) {
-      const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: sysPrompt }] },
-            contents: [{ role: "user", parts: [{ text: prompt.slice(0, 1500) }] }],
-            generationConfig: { temperature: 0.0, responseMimeType: "application/json" },
-          }),
-        }
-      );
-      if (res.ok) {
-        const d = await res.json();
-        rawJsonText = d?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      }
-    } else if (openaiKey) {
-      const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openaiKey}`,
-        },
+        signal: AbortSignal.timeout(3500),
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
-          model,
-          temperature: 0,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: sysPrompt },
-            { role: "user", content: prompt.slice(0, 1500) },
-          ],
+          systemInstruction: { parts: [{ text: "Extract pickupAddress and destinationAddress as literal substrings of the trip request. Return JSON only. Use null for unstated locations." }] },
+          contents: [{ role: "user", parts: [{ text: prompt.slice(0, 1500) }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 256, responseMimeType: "application/json" },
         }),
-      });
-      if (res.ok) {
-        const d = await res.json();
-        rawJsonText = d?.choices?.[0]?.message?.content || "";
       }
-    }
+    );
+    if (!res.ok) return base;
+    const response = await res.json();
+    const raw: unknown = response?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (typeof raw !== "string" || raw.length > 800) return base;
+    const parsed = llmExtractSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return base;
 
-    if (rawJsonText) {
-      const parsed = llmExtractSchema.safeParse(JSON.parse(rawJsonText));
-      if (parsed.success) {
-        const e = parsed.data;
-        const pickupAddress = e.pickupAddress || base.pickupAddress;
-        const destinationAddress = e.destinationAddress || base.destinationAddress;
-        const missingEssentialFields: string[] = [];
-        const followUpQuestions: string[] = [];
-        if (!pickupAddress) {
-          missingEssentialFields.push("pickupAddress");
-          followUpQuestions.push("What is your exact pickup city or doorstep address?");
-        }
-        if (!destinationAddress) {
-          missingEssentialFields.push("destinationAddress");
-          followUpQuestions.push("What is your destination city, station, airport, or hotel address?");
-        }
-        return {
-          ...base,
-          pickupAddress,
-          destinationAddress,
-          departureDate: e.departureDate || base.departureDate,
-          departureTime: e.departureTime || base.departureTime,
-          expectedArrivalTime: e.expectedArrivalTime ?? base.expectedArrivalTime,
-          tripType: e.tripType || base.tripType,
-          adults: e.adults ?? base.adults,
-          children: e.children ?? base.children,
-          seniors: e.seniors ?? base.seniors,
-          maxBudgetInr: e.maxBudgetInr ?? base.maxBudgetInr,
-          refundableOnly: e.refundableOnly ?? base.refundableOnly,
-          accessibleOnly: e.accessibleOnly ?? base.accessibleOnly,
-          preferAc: e.preferAc ?? base.preferAc,
-          missingEssentialFields,
-          followUpQuestions,
-          analysisSource: "hybrid-llm",
-        };
-      }
-    }
+    const userText = prompt.toLowerCase();
+    const grounded = (value?: string | null) => value && userText.includes(value.toLowerCase()) ? value : null;
+    const pickupAddress = base.pickupAddress ?? grounded(parsed.data.pickupAddress);
+    const destinationAddress = base.destinationAddress ?? grounded(parsed.data.destinationAddress);
+    if (pickupAddress === base.pickupAddress && destinationAddress === base.destinationAddress) return base;
+    const unresolved = base.missingEssentialFields.map((field, i) => ({ field, question: base.followUpQuestions[i] }))
+      .filter(({ field }) => (field !== "pickupAddress" || !pickupAddress) && (field !== "destinationAddress" || !destinationAddress));
+    return {
+      ...base,
+      pickupAddress,
+      destinationAddress,
+      missingEssentialFields: unresolved.map(({ field }) => field),
+      followUpQuestions: unresolved.map(({ question }) => question),
+      analysisSource: "hybrid-llm",
+      summary: pickupAddress && destinationAddress
+        ? `Draft from ${pickupAddress} to ${destinationAddress} on ${base.departureDate} at ${base.departureTime} IST.`
+        : base.summary,
+    };
   } catch {
-    // Gracefully keep deterministic extraction on LLM/network failure
+    return base;
   }
-
-  return base;
 }

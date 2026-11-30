@@ -59,12 +59,14 @@ export async function fetchDestinationWeather(
   lat: number,
   lng: number
 ): Promise<WeatherAdvisory> {
+  const unavailable: WeatherAdvisory = {
+    city, temperatureC: null, condition: "Weather unavailable",
+    advisory: "Check a local weather forecast before departure.", extraBufferMin: 0, source: "unavailable",
+  };
+  if (process.env.TRAVELONE_WEATHER_DISABLED === "true") return unavailable;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,weather_code&timezone=Asia%2FKolkata`;
-    const res = await fetch(url, { signal: controller.signal, next: { revalidate: 1800 } });
-    clearTimeout(timer);
+    const res = await fetch(url, { signal: AbortSignal.timeout(3500), next: { revalidate: 1800 } });
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -72,7 +74,8 @@ export async function fetchDestinationWeather(
       typeof data?.current?.temperature_2m === "number"
         ? Math.round(data.current.temperature_2m)
         : null;
-    const wmo = Number(data?.current?.weather_code ?? 1);
+    const wmo: unknown = data?.current?.weather_code;
+    if (typeof wmo !== "number" || !Number.isInteger(wmo)) return unavailable;
     const info = interpretWmoCode(wmo);
 
     return {
@@ -87,13 +90,6 @@ export async function fetchDestinationWeather(
       source: "open-meteo",
     };
   } catch {
-    return {
-      city,
-      temperatureC: null,
-      condition: "Weather Unavailable",
-      advisory: "Live weather feed temporarily unreachable; standard transfer buffers remain active.",
-      extraBufferMin: 0,
-      source: "unavailable",
-    };
+    return unavailable;
   }
 }

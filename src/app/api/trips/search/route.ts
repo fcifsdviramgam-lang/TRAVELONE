@@ -8,27 +8,32 @@ import { generateRecordCode } from "@/lib/format";
 import { planMultimodalJourneysDetailed, type PartnerRouteFeed } from "@/lib/routing/engine";
 import { categorizeOptionsForAutonomousView } from "@/lib/providers/adapter";
 import { signJourneyQuote } from "@/lib/booking/quote-signature";
-import { resolveHub } from "@/lib/providers/hubs";
+import { INDIAN_HUBS, explicitMumbaiAirport, resolveHub } from "@/lib/providers/hubs";
+import { indiaTimeMs } from "@/lib/routing/india-time";
 import { runDijkstraTransitPath } from "@/lib/routing/graph-router";
 import { fetchDestinationWeather } from "@/lib/weather";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import type { TransportMode } from "@/lib/providers/types";
+import { TRANSPORT_MODES, type TransportMode } from "@/lib/providers/types";
+
+const travelDate = z.string().refine(value => Number.isFinite(indiaTimeMs(value, "00:00")), "Choose a valid travel date.");
+const travelTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a valid departure time.");
+const mode = z.custom<TransportMode>(value => typeof value === "string" && Object.hasOwn(TRANSPORT_MODES, value));
 
 const searchReqSchema = z.object({
   rawPrompt: z.string().max(2000).optional(),
-  pickupAddress: z.string().min(2).max(200),
-  destinationAddress: z.string().min(2).max(200),
+  pickupAddress: z.string().trim().min(2).max(200),
+  destinationAddress: z.string().trim().min(2).max(200),
   tripType: z.enum(["one_way", "round_trip"]).default("one_way"),
-  departureDate: z.string().min(8),
-  departureTime: z.string().default("07:00"),
-  expectedArrivalTime: z.string().optional().nullable(),
-  returnDate: z.string().optional().nullable(),
+  departureDate: travelDate,
+  departureTime: travelTime.default("07:00"),
+  expectedArrivalTime: travelTime.optional().nullable(),
+  returnDate: travelDate.optional().nullable(),
   adults: z.coerce.number().int().min(0).max(20).default(1),
   children: z.coerce.number().int().min(0).max(15).default(0),
   seniors: z.coerce.number().int().min(0).max(15).default(0),
   maxBudgetInr: z.coerce.number().min(0).optional().nullable(),
-  preferredModes: z.array(z.string()).default([]),
-  avoidModes: z.array(z.string()).default([]),
+  preferredModes: z.array(mode).max(18).default([]),
+  avoidModes: z.array(mode).max(18).default([]),
   preferredClass: z.string().max(50).optional().nullable(),
   luggage: z.enum(["light", "medium", "heavy"]).default("medium"),
   accessibleOnly: z.boolean().default(false),
@@ -54,10 +59,21 @@ export async function POST(req: Request) {
   const parsed = await parseJsonBody(req, searchReqSchema);
   if (parsed.error) return parsed.error;
   const d = parsed.data;
-  const totalPax = Math.max(1, d.adults + d.children + d.seniors);
+  const totalPax = d.adults + d.children + d.seniors;
+  const departure = indiaTimeMs(d.departureDate, d.departureTime);
+  const returnPickup = d.tripType === "round_trip" && d.returnDate ? indiaTimeMs(d.returnDate, "17:00") : null;
+  if (departure <= Date.now() || totalPax === 0 || (returnPickup !== null && returnPickup <= departure) ||
+      (d.expectedArrivalTime && indiaTimeMs(d.departureDate, d.expectedArrivalTime) <= departure)) {
+    return NextResponse.json({ error: "Choose at least one traveler and valid future pickup, arrival and return times (IST)." }, { status: 422 });
+  }
 
   // Concurrent multi-provider fetch: Partner DB routes + Destination Weather
   const { hub: destHub } = resolveHub(d.destinationAddress);
+  const { hub: origHub } = resolveHub(d.pickupAddress);
+  if ((!INDIAN_HUBS.includes(destHub) && !explicitMumbaiAirport(d.destinationAddress)) ||
+      (!INDIAN_HUBS.includes(origHub) && !explicitMumbaiAirport(d.pickupAddress))) {
+    return NextResponse.json({ error: "Choose a supported city, or use the public planner to search with exact map pins." }, { status: 422 });
+  }
   const [dbRoutes, weather] = await Promise.all([
     prisma.partnerRoute
       .findMany({
@@ -107,12 +123,12 @@ export async function POST(req: Request) {
       maxTransfers: d.maxTransfers ?? undefined,
       requiredArrivalTime: d.expectedArrivalTime ?? undefined,
       weatherExtraBufferMin: weather.extraBufferMin,
+      strictFilters: true,
     },
     partnerFeed
   );
 
   // Graph-based Dijkstra shortest-path benchmark for transparent explanation
-  const { hub: origHub } = resolveHub(d.pickupAddress);
   const graphFastest = runDijkstraTransitPath({
     originKey: origHub.key,
     destKey: destHub.key,
@@ -152,7 +168,10 @@ export async function POST(req: Request) {
         ).map((opt) => ({ ...opt, quoteToken: signJourneyQuote(opt.segments, 20) }))
       : [];
 
-  const categorized = categorizeOptionsForAutonomousView(detailed.journeys, {
+  const eligible = detailed.journeys.filter(option =>
+    (!d.refundableOnly || option.segments.every(segment => segment.refundable || segment.mode === "walk")) &&
+    (returnPickup === null || Date.parse(option.arrivalAt) < returnPickup));
+  const categorized = categorizeOptionsForAutonomousView(eligible, {
     refundableOnly: d.refundableOnly,
     preferAc: d.preferredClass?.toUpperCase().includes("AC"),
   }).map((opt) => ({
@@ -203,8 +222,7 @@ export async function POST(req: Request) {
       filtersRelaxed: detailed.filtersRelaxed,
       relaxedNotice: detailed.relaxedNotice,
       weather,
-      sandboxDisclosure:
-        "Partner routes reflect live database inventory; non-partner flights, trains, buses, and local rides use clearly labeled TravelOne Sandbox Provider Adapters until commercial partner keys are activated.",
+      sandboxDisclosure: "Partner routes are operator listings. Other routes are planning estimates. Check actual service, seats, fare and cancellation terms with each provider.",
     },
     { status: 201 }
   );

@@ -281,7 +281,7 @@ export interface JourneySegment {
   scheduledArriveAt: string; // ISO
   fareInr: number;
   co2Kg: number;
-  availability: "available" | "limited" | "on_demand";
+  availability: "available" | "limited" | "on_demand" | "unverified";
   cancellationPolicy: string;
   platformOrGate?: string;
 }
@@ -324,7 +324,7 @@ export interface CompleteJourneyOption {
   luggageCompatible: boolean;
   accessibleFriendly: boolean;
   seniorFriendly: boolean;
-  availabilityStatus: "available" | "limited";
+  availabilityStatus: "available" | "limited" | "unverified";
   priceVerificationStatus: "partner_verified" | "demo_estimate" | "mixed";
   cancellationSummary: string;
   explanation: string;

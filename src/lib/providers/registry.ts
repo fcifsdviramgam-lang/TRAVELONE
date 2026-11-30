@@ -14,6 +14,7 @@ export type AvailabilityIndicator =
   | "waitlisted"
   | "sold_out"
   | "estimated_fare"
+  | "scheduled_listing"
   | "provider_verification_required";
 
 export interface ProviderDefinition {
@@ -323,7 +324,14 @@ export function resolveSegmentBookingMode(segment: JourneySegment): {
   }
 
   if (segment.dataSource === "partner_db") {
-    return {
+    return process.env.NODE_ENV === "production"
+      ? {
+        bookingMode: "info_only",
+        officialBookingUrl: "",
+        guidance: "Operator listing. Confirm the date, fare and seats directly with the operator.",
+        travelOneBooksDirectly: false,
+      }
+      : {
       bookingMode: "automatic",
       officialBookingUrl: "/partner",
       guidance: "Directly bookable via TravelOne Verified Partner Inventory after your approval.",
@@ -409,17 +417,10 @@ export function resolveAvailabilityIndicator(params: {
     return { indicator: "live_verified", label: "Live verified", isLiveVerified: true };
   }
   if (params.dataSource === "partner_db") {
-    if (params.seatsAvailable !== undefined && params.seatsAvailable <= 4) {
-      return {
-        indicator: "limited_availability",
-        label: `Limited availability (${params.seatsAvailable} left)`,
-        isLiveVerified: true,
-      };
-    }
     return {
-      indicator: params.isCached ? "available_at_last_check" : "live_verified",
-      label: params.isCached ? "Available at last check" : "Live verified (Partner DB)",
-      isLiveVerified: !params.isCached,
+      indicator: "scheduled_listing",
+      label: "Partner listing • confirm with operator",
+      isLiveVerified: false,
     };
   }
   if (params.dataSource === "external_deeplink") {
@@ -519,7 +520,7 @@ export async function getMergedProviderCatalog(): Promise<ProviderStatusEntry[]>
     const requestedBookingMode = (db?.bookingMode as BookingMode) || def.defaultBookingMode;
     const effectiveBookingMode: BookingMode = !isEnabled
       ? "info_only"
-      : requestedBookingMode === "automatic" && !def.supportsDirectBooking
+      : requestedBookingMode === "automatic" && (!def.supportsDirectBooking || process.env.NODE_ENV === "production")
       ? def.supportsAssistedBooking ? "assisted" : "info_only"
       : !credentialsConfigured && def.providerKey !== "travelone_partner_fleet"
       ? def.supportsAssistedBooking ? "assisted" : "info_only"
@@ -527,6 +528,7 @@ export async function getMergedProviderCatalog(): Promise<ProviderStatusEntry[]>
 
     return {
       ...def,
+      supportsDirectBooking: def.supportsDirectBooking && process.env.NODE_ENV !== "production",
       isEnabled,
       credentialsConfigured,
       effectiveBookingMode,

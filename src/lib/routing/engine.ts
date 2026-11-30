@@ -144,7 +144,7 @@ function buildSegment(params: {
     scheduledArriveAt: arriveIso,
     fareInr: Math.max(0, Math.round(params.fareInr)),
     co2Kg: Math.round(params.distanceKm * meta.co2KgPerKm * 100) / 100,
-    availability: params.mode === "flight" || params.mode === "train" ? "available" : "on_demand",
+    availability: "unverified",
     cancellationPolicy: params.cancellationPolicy,
     platformOrGate: params.platformOrGate,
   };
@@ -235,7 +235,7 @@ function assembleJourney(params: {
     luggageCompatible,
     accessibleFriendly,
     seniorFriendly,
-    availabilityStatus: "available",
+    availabilityStatus: "unverified",
     priceVerificationStatus,
     cancellationSummary:
       transfersCount > 0
@@ -956,6 +956,7 @@ export function planMultimodalJourneys(
   // APPLY USER PREFERENCES, CONSTRAINTS & ASSIGN ALL SPECIALTY LABELS
   // -------------------------------------------------------------------------
   let filtered = candidates.filter((j) => {
+    if (!j.luggageCompatible) return false;
     if (req.budgetInr && req.budgetInr > 0 && j.totalFareInr > req.budgetInr) return false;
     if (req.maxTransfers !== undefined && j.transfersCount > req.maxTransfers) return false;
     if (req.maxWalkKm !== undefined && j.walkingDistanceKm > req.maxWalkKm) return false;
@@ -1086,6 +1087,7 @@ export function planMultimodalJourneysDetailed(
 ): DetailedJourneyPlanResult {
   const all = planMultimodalJourneys(req, partnerRoutes);
   const strictlyMatches = all.some((j) => {
+    if (!j.luggageCompatible) return false;
     if (req.budgetInr && req.budgetInr > 0 && j.totalFareInr > req.budgetInr) return false;
     if (req.maxTransfers !== undefined && j.transfersCount > req.maxTransfers) return false;
     if (req.maxWalkKm !== undefined && j.walkingDistanceKm > req.maxWalkKm) return false;
