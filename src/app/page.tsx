@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { getCurrentUser } from "@/lib/auth";
 import PublicThemeToggle from "@/components/PublicThemeToggle";
 import CosPaletteSwitcher from "@/components/CosPaletteSwitcher";
 import { TRANSPORT_MODES } from "@/lib/providers/types";
@@ -23,8 +22,8 @@ const POPULAR_ROUTES = [
   { origin: "Bengaluru, Karnataka", destination: "Chennai, Tamil Nadu", note: "Rail, Flight & Metro Connectivity" },
 ];
 
-export default async function HomePage() {
-  const user = await getCurrentUser();
+// Keep the landing page static. Account and role checks belong to protected routes.
+export default function HomePage() {
   const modeList = Object.values(TRANSPORT_MODES);
 
   return (
@@ -49,16 +48,17 @@ export default async function HomePage() {
 
           <nav className="hidden md:flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
             {[
-              { href: user ? "/autonomous" : "/login?next=/autonomous", label: "AI Auto-Book" },
+              { href: "/autonomous", label: "AI Auto-Book" },
               { href: "/plan", label: "Journey Planner" },
-              { href: user ? "/live" : "/login", label: "Live Trips" },
-              { href: user ? "/ai" : "/login", label: "TravelOne AI" },
-              { href: user ? "/partner" : "/login", label: "Partners" },
-              { href: user ? "/support" : "/login", label: "Support" },
+              { href: "/live", label: "Live Trips" },
+              { href: "/ai", label: "TravelOne AI" },
+              { href: "/partner", label: "Partners" },
+              { href: "/support", label: "Support" },
             ].map((nav) => (
               <Link
                 key={nav.label}
                 href={nav.href}
+                prefetch={nav.href === "/plan" ? undefined : false}
                 className="px-3.5 py-2 rounded-full hover:bg-slate-200/65 dark:hover:bg-white/10 transition-colors"
               >
                 {nav.label}
@@ -69,15 +69,9 @@ export default async function HomePage() {
           <div className="flex items-center gap-2">
             <CosPaletteSwitcher />
             <PublicThemeToggle />
-            {user ? (
-              <Link href="/dashboard" className="cos-btn-primary px-4 py-2 text-xs sm:text-sm">
-                Dashboard <ArrowRight className="w-4 h-4" />
-              </Link>
-            ) : (
-              <Link href="/login" className="cos-btn-primary px-4 py-2 text-xs sm:text-sm">
-                Sign In
-              </Link>
-            )}
+            <Link href="/dashboard" prefetch={false} className="cos-btn-primary px-4 py-2 text-xs sm:text-sm">
+              My account <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </div>
       </header>
@@ -116,6 +110,7 @@ export default async function HomePage() {
             {modeList.map((m) => (
               <Link
                 key={m.mode}
+                prefetch={false}
                 href={`/plan?preferredMode=${m.mode}`}
                 className="cos-card p-3.5 hover:-translate-y-0.5 hover:border-[#0066FF]/50 flex items-center gap-2.5 text-xs font-semibold"
               >
@@ -180,6 +175,7 @@ export default async function HomePage() {
             {POPULAR_ROUTES.map((r) => (
               <Link
                 key={`${r.origin}-${r.destination}`}
+                prefetch={false}
                 href={`/plan?origin=${encodeURIComponent(r.origin)}&destination=${encodeURIComponent(r.destination)}`}
                 className="cos-card p-5 hover:-translate-y-0.5 hover:border-[#0066FF]/50 flex items-center justify-between gap-3"
               >
@@ -213,13 +209,15 @@ export default async function HomePage() {
             </div>
             <div className="flex flex-wrap gap-2.5">
               <Link
-                href={user ? "/partner" : "/login"}
+                href="/partner"
+                prefetch={false}
                 className="px-5 py-2.5 rounded-full bg-white text-[#0066FF] font-bold text-xs shadow-sm hover:bg-blue-50 transition-colors"
               >
                 Partner Portal
               </Link>
               <Link
-                href={user ? "/support" : "/login"}
+                href="/support"
+                prefetch={false}
                 className="px-5 py-2.5 rounded-full bg-white/15 border border-white/35 text-white font-bold text-xs hover:bg-white/25 transition-colors"
               >
                 Customer Support
@@ -235,7 +233,7 @@ export default async function HomePage() {
           <div className="flex gap-5 font-medium">
             <Link href="/privacy" className="hover:text-[#0066FF]">Privacy Policy</Link>
             <Link href="/terms" className="hover:text-[#0066FF]">Terms of Service</Link>
-            <Link href="/api/health" className="hover:text-[#0066FF]">API Health</Link>
+            <a href="/api/health" className="hover:text-[#0066FF]">API Health</a>
           </div>
         </div>
       </footer>

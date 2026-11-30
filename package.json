@@ -14,7 +14,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "typecheck": "tsc --noEmit",
-    "start:prod": "npx prisma db push --skip-generate && next start",
+    "start:prod": "next start",
     "db:migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {
