@@ -287,6 +287,7 @@ export interface JourneySegment {
 }
 
 export type RecommendationCategory =
+  | "Alternative"
   | "Best Overall"
   | "Cheapest"
   | "Fastest"

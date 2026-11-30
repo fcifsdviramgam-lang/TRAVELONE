@@ -32,7 +32,7 @@ export async function runFlightPilot(_previous: PilotState, data: FormData): Pro
   if (!user || !hasPermission(user.role, "settings:manage")) return { error: "Admin permission required." };
   const token = process.env.DUFFEL_TEST_TOKEN;
   if (!isTestToken(token)) return { error: "A server-side Duffel test token is required." };
-  const rate = checkRateLimit(`duffel-pilot:${user.id}`, 20, 60_000);
+  const rate = await checkRateLimit(`duffel-pilot:${user.id}`, 20, 60_000);
   if (!rate.allowed) return { error: "Please wait before retrying." };
 
   const api = createDuffelSandbox(token);

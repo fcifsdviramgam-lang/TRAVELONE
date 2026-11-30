@@ -5,9 +5,16 @@ const prisma = new PrismaClient();
 
 async function main() {
   const email = process.env.SEED_ADMIN_EMAIL || "admin@travelone.app";
-  const password = process.env.SEED_ADMIN_PASSWORD || "Admin@12345";
+  const password = process.env.SEED_ADMIN_PASSWORD?.trim();
+
+  if (!password || password.length < 16) {
+    throw new Error("Set SEED_ADMIN_PASSWORD to a unique value of at least 16 characters before seeding.");
+  }
 
   const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing && existing.role !== "super_admin") {
+    throw new Error("The configured seed admin email already belongs to a non-admin account. Choose an unused SEED_ADMIN_EMAIL; public registration is never promoted by seeding.");
+  }
   if (!existing) {
     const passwordHash = await bcrypt.hash(password, 12);
     await prisma.user.create({
@@ -85,7 +92,7 @@ async function main() {
     },
   });
 
-  console.log("TravelOne v7 seed completed.");
+  console.log("TravelOne v18 seed completed.");
 }
 
 main()

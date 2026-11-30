@@ -9,7 +9,7 @@ const analyzeSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`ai-analyze:${getClientIp(req)}`, 40, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`ai-analyze:${getClientIp(req)}`, 40, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Rate limit reached. Wait ${rl.retryAfterSec}s.` },

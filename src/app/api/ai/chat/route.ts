@@ -13,6 +13,7 @@ const chatSchema = z.object({
   message: z.string().min(1).max(2000),
   conversationId: z.string().uuid().optional().nullable(),
   contextRoute: z.string().max(120).optional(),
+  includeDocuments: z.boolean().default(false),
 });
 
 export async function GET(req: Request) {
@@ -46,7 +47,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "AI access not allowed for your role" }, { status: 403 });
   }
 
-  const rl = checkRateLimit(`ai:${user.id}`, 30, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`ai:${user.id}`, 30, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `AI rate limit reached. Please wait ${rl.retryAfterSec}s.` },
@@ -115,7 +116,7 @@ export async function POST(req: Request) {
       orderBy: { expenseDate: "desc" },
       take: 15,
     }),
-    prisma.document.findMany({
+    parsed.data.includeDocuments ? prisma.document.findMany({
       where: {
         deletedAt: null,
         extractedText: { not: null },
@@ -132,7 +133,7 @@ export async function POST(req: Request) {
       select: { title: true, category: true, extractedText: true },
       orderBy: { createdAt: "desc" },
       take: 8,
-    }),
+    }) : Promise.resolve([]),
   ]);
 
   const contextSummary = [
@@ -178,7 +179,7 @@ export async function POST(req: Request) {
       const score = queryTerms.reduce((acc, term) => acc + (hay.includes(term) ? 1 : 0), 0);
       return { doc: d, score };
     })
-    .filter((x) => x.score > 0 || docs.length <= 3)
+    .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
 

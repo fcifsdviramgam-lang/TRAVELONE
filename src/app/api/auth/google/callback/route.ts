@@ -51,14 +51,13 @@ export async function GET(req: Request) {
       },
     });
   } else {
-    const userCount = await prisma.user.count();
     user = await prisma.user.create({
       data: {
         email: googleUser.email,
         googleId: googleUser.sub,
         authProvider: "google",
         fullName: googleUser.name,
-        role: userCount === 0 ? "super_admin" : "employee",
+        role: "employee",
         department: "General",
       },
     });

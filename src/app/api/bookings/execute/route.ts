@@ -17,6 +17,13 @@ export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Automatic provider booking is not available yet. Use the provider links to book each leg directly." },
+      { status: 503 }
+    );
+  }
+
   const parsed = await parseJsonBody(req, executeSchema);
   if (parsed.error) return parsed.error;
   const d = parsed.data;

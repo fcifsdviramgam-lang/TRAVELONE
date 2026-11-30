@@ -1,4 +1,4 @@
-const CACHE_NAME = "travel-one-v16-shell";
+const CACHE_NAME = "travel-one-v18-shell";
 const STATIC_SHELL = ["/offline", "/manifest.json", "/icon-192.svg", "/icon-512.svg"];
 
 self.addEventListener("install", (event) => {

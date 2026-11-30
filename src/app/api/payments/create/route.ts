@@ -28,6 +28,16 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
   const d = parsed.data;
 
+  const paymentGateway = getActivePaymentGateway();
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: paymentGateway === "sandbox"
+        ? "Checkout is unavailable: this production service has no live payment gateway or transport booking adapter. No payment was taken."
+        : "Checkout is unavailable until live transport booking adapters are connected. No payment was taken." },
+      { status: 503 }
+    );
+  }
+
   const approval = await prisma.userApproval.findUnique({ where: { id: d.approvalId } });
   if (!approval || approval.userId !== user.id || approval.tripRequestId !== d.tripRequestId) {
     return NextResponse.json({ error: "Valid user approval is required before payment." }, { status: 403 });
@@ -135,7 +145,7 @@ export async function POST(req: Request) {
       tripRequestId: d.tripRequestId,
       userId: user.id,
       approvalId: approval.id,
-      gateway: getActivePaymentGateway(),
+      gateway: paymentGateway,
       gatewayOrderId: capture.gatewayOrderId || `ord_err_${Date.now()}`,
       gatewayPaymentId: capture.gatewayPayId || null,
       method: d.method,

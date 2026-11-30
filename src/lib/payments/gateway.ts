@@ -36,6 +36,10 @@ export function getActivePaymentGateway(): PaymentGatewayName {
   return "sandbox";
 }
 
+export function isLivePaymentGateway(gateway = getActivePaymentGateway()): boolean {
+  return gateway !== "sandbox";
+}
+
 export function verifyWebhookSignature(
   payload: string,
   signature: string,

@@ -13,7 +13,7 @@ const input = z.object({
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function POST(req: Request) {
-  const rate = checkRateLimit(`availability:${getClientIp(req)}`, 30, 60_000);
+  const rate = await checkRateLimit(`availability:${getClientIp(req)}`, 30, 60_000);
   if (!rate.allowed) return NextResponse.json({ error: "Too many checks. Please wait and try again." }, {
     status: 429, headers: { ...headers, "Retry-After": String(rate.retryAfterSec) },
   });

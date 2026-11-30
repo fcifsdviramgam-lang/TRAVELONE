@@ -25,7 +25,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const auth = await authorize();
   if (auth.error) return auth.error;
-  const rate = checkRateLimit(`ride-sandbox:${auth.user.id}`, 8, 60_000);
+  const rate = await checkRateLimit(`ride-sandbox:${auth.user.id}`, 8, 60_000);
   if (!rate.allowed) {
     return NextResponse.json({ error: "Please wait before testing again." }, {
       status: 429, headers: { ...headers, "Retry-After": String(rate.retryAfterSec) },

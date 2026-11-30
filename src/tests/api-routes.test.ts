@@ -66,6 +66,29 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     });
   });
 
+  it("fails production checkout closed before creating a payment order", async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const { getCurrentUser } = await import("@/lib/auth");
+      vi.mocked(getCurrentUser).mockResolvedValue({
+        id: "user-1", email: "u@test.com", fullName: "Test User", role: "employee",
+        department: "Ops", preferredLang: "en", twoFactorEnabled: false,
+      });
+      const { POST } = await import("@/app/api/payments/create/route");
+      const response = await POST(new Request("http://localhost/api/payments/create", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tripRequestId: "00000000-0000-4000-8000-000000000001", approvalId: "00000000-0000-4000-8000-000000000002" }),
+      }));
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toMatch(/No payment was taken/);
+      expect(mockPrisma.paymentOrder.findUnique).not.toHaveBeenCalled();
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
   it("blocks main-leg fare tampering in PATCH /api/trips/[id]/options (High #3)", async () => {
     const { getCurrentUser } = await import("@/lib/auth");
     vi.mocked(getCurrentUser).mockResolvedValue({

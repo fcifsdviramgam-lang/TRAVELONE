@@ -40,7 +40,7 @@ const searchReqSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`trip-search:${getClientIp(req)}`, 40, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`trip-search:${getClientIp(req)}`, 40, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many searches. Please wait ${rl.retryAfterSec}s.` },

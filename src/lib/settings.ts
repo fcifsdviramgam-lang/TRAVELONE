@@ -49,7 +49,9 @@ export const DEFAULT_SETTINGS: AppSettingsBundle = {
 
 export async function getAppSettings(): Promise<AppSettingsBundle> {
   try {
-    const rows = await prisma.appSetting.findMany();
+    const rows = await prisma.appSetting.findMany({
+      where: { key: { in: ["organization", "ai_config", "enabled_modules"] } },
+    });
     const map = new Map(rows.map((r) => [r.key, r.value as Record<string, unknown>]));
 
     return {

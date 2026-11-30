@@ -11,7 +11,7 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`forgot:${getClientIp(req)}`, 5, 15 * 60 * 1000);
+  const rl = await checkRateLimit(`forgot:${getClientIp(req)}`, 5, 15 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many reset requests. Please try again in ${rl.retryAfterSec}s.` },

@@ -13,7 +13,7 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`reset-pw:${getClientIp(req)}`, 8, 15 * 60 * 1000);
+  const rl = await checkRateLimit(`reset-pw:${getClientIp(req)}`, 8, 15 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many password reset attempts. Please wait ${rl.retryAfterSec}s.` },

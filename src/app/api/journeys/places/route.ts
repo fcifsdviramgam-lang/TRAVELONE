@@ -10,8 +10,8 @@ const headers = { "Cache-Control": "private, no-store" };
 export async function POST(req: Request) {
   const parsed = await parseJsonBody(req, input);
   if (parsed.error) return parsed.error;
-  const ip = checkRateLimit(`place-ip:${getClientIp(req)}`, 10, 60_000);
-  const global = ip.allowed ? checkRateLimit("photon-global", 1, 1000) : ip;
+  const ip = await checkRateLimit(`place-ip:${getClientIp(req)}`, 10, 60_000);
+  const global = ip.allowed ? await checkRateLimit("photon-global", 1, 1000) : ip;
   if (!global.allowed) return NextResponse.json({ error: "Please wait a moment before searching again." }, {
     status: 429, headers: { ...headers, "Retry-After": String(global.retryAfterSec) },
   });

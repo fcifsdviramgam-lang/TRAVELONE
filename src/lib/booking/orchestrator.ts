@@ -50,6 +50,12 @@ function providerCircuitKey(mode: string, dataSource: string): string {
  *   and computes replacement alternatives for traveler/admin recovery
  */
 export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
+  // This build has no live segment-booking adapter. Never let a verified live
+  // payment become a confirmed synthetic ticket in production.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("PROVIDER_BOOKING_UNAVAILABLE: Automatic provider booking is not enabled in production.");
+  }
+
   const tripRequest = await prisma.tripRequest.findUnique({
     where: { id: input.tripRequestId },
     include: {

@@ -32,6 +32,12 @@ export function getStorageBackendName(): "s3-cloud" | "local-disk" {
   return getS3Config() ? "s3-cloud" : "local-disk";
 }
 
+export function assertStorageReady(): void {
+  if (process.env.NODE_ENV === "production" && !getS3Config()) {
+    throw new Error("Durable document storage is not configured. Configure S3 before enabling document uploads in production.");
+  }
+}
+
 export function getUploadDir(): string {
   const configured = process.env.UPLOAD_DIR || "./uploads";
   return path.resolve(process.cwd(), configured);
@@ -62,6 +68,7 @@ export async function saveUploadedFile(
   buffer: Buffer,
   mimeType = "application/octet-stream"
 ): Promise<string> {
+  assertStorageReady();
   const ext = path.extname(fileName).toLowerCase().replace(/[^a-z0-9.]/g, "");
   const storageKey = `${Date.now()}-${crypto.randomUUID()}${ext}`;
 
@@ -79,6 +86,7 @@ export async function saveUploadedFile(
 }
 
 export async function readUploadedFile(storageKey: string): Promise<Buffer> {
+  assertStorageReady();
   const safeKey = path.basename(storageKey);
   const s3 = getS3Config();
   if (s3) {
@@ -89,6 +97,7 @@ export async function readUploadedFile(storageKey: string): Promise<Buffer> {
 }
 
 export async function deleteUploadedFile(storageKey: string): Promise<void> {
+  assertStorageReady();
   const safeKey = path.basename(storageKey);
   const s3 = getS3Config();
   if (s3) {

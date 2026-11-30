@@ -14,7 +14,7 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`register:${getClientIp(req)}`, 10, 15 * 60 * 1000);
+  const rl = await checkRateLimit(`register:${getClientIp(req)}`, 10, 15 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many registration attempts. Try again in ${rl.retryAfterSec}s.` },
@@ -43,16 +43,14 @@ export async function POST(req: Request) {
 
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await prisma.$transaction(async (tx) => {
-      const existingAdmin = await tx.user.findFirst({
-        where: { role: "super_admin" },
-        select: { id: true },
-      });
       const created = await tx.user.create({
         data: {
           fullName,
           email,
           passwordHash,
-          role: existingAdmin ? "employee" : "super_admin",
+          // Public sign-up must never bootstrap an administrator. Seed the first
+          // administrator through the controlled deployment setup instead.
+          role: "employee",
           department: department?.trim() || "General",
           lastLoginAt: new Date(),
         },
@@ -65,28 +63,6 @@ export async function POST(req: Request) {
           preferredLang: true,
         },
       });
-      // Resolve concurrent first-signup race deterministically (only earliest super_admin keeps role)
-      if (created.role === "super_admin") {
-        const earliest = await tx.user.findFirst({
-          where: { role: "super_admin" },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: { id: true },
-        });
-        if (earliest && earliest.id !== created.id) {
-          return tx.user.update({
-            where: { id: created.id },
-            data: { role: "employee" },
-            select: {
-              id: true,
-              email: true,
-              fullName: true,
-              role: true,
-              department: true,
-              preferredLang: true,
-            },
-          });
-        }
-      }
       return created;
     });
 

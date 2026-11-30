@@ -14,7 +14,7 @@ const input = z.object({ token: z.string().max(25000), priority: prioritySchema 
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function POST(req: Request) {
-  const gate = checkRateLimit(`route-advice:${getClientIp(req)}`, 30, 60_000);
+  const gate = await checkRateLimit(`route-advice:${getClientIp(req)}`, 30, 60_000);
   if (!gate.allowed) return NextResponse.json({ error: "Wait a moment before asking again." },
     { status: 429, headers: { ...headers, "Retry-After": String(gate.retryAfterSec) } });
   const parsed = await parseJsonBody(req, input);
@@ -37,8 +37,10 @@ export async function POST(req: Request) {
     const { provider, model, monthlyTokenLimitPerUser, usdToInrRate } = settings.ai_config;
     if (!settings.enabled_modules.ai || (provider !== "openai" && provider !== "gemini")) return fallback();
     const key = (provider === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY)?.trim();
-    if (!key || !checkRateLimit(`planner-model:${user.id}`, 4, 60 * 60_000).allowed ||
-        !checkRateLimit("planner-model-global", 12, 60 * 60_000).allowed) return fallback();
+    const userModelLimit = await checkRateLimit(`planner-model:${user.id}`, 4, 60 * 60_000);
+    if (!key || !userModelLimit.allowed) return fallback();
+    const globalModelLimit = await checkRateLimit("planner-model-global", 12, 60 * 60_000);
+    if (!globalModelLimit.allowed) return fallback();
 
     const month = new Date();
     month.setUTCDate(1);

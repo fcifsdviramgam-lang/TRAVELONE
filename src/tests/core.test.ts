@@ -172,7 +172,7 @@ describe("TravelOne v8 Complete Production Test Suite", () => {
     expect(hasPermission("partner", "partner:manage")).toBe(true);
     expect(decryptSecret(encryptSecret("SECRET"))).toBe("SECRET");
     expect(sha256Hex("otp-test").length).toBe(64);
-    expect(checkRateLimit(`rl-${Date.now()}`, 1, 60_000).allowed).toBe(true);
+    expect((await checkRateLimit(`rl-${Date.now()}`, 1, 60_000)).allowed).toBe(true);
     expect(formatINR(125000)).toContain("1,25,000");
     expect(buildUberDeepLink("Airport")).toContain("https://m.uber.com/ul/");
     expect(estimateAiCostUsd("gemini", 1000, 500)).toBeGreaterThan(0);

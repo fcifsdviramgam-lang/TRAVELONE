@@ -18,7 +18,7 @@ const verifySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`otp-ver:${getClientIp(req)}`, 10, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`otp-ver:${getClientIp(req)}`, 10, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many OTP attempts. Wait ${rl.retryAfterSec}s.` },

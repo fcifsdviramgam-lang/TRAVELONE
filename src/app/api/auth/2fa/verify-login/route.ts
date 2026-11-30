@@ -19,7 +19,7 @@ const schema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`2fa:${getClientIp(req)}`, 10, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`2fa:${getClientIp(req)}`, 10, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many 2FA attempts. Wait ${rl.retryAfterSec}s.` },

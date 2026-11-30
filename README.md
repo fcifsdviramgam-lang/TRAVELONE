@@ -1,9 +1,9 @@
-# TravelOne v17 — ColorOS 17 Motion & Complete Autonomous AI Travel Platform
+# TravelOne v18 — Door-to-Door Journey Planning & Booking Platform
 
 **Brand:** TravelOne  
 **Tagline:** *One Platform. Every Transport. Door to Door.*
 
-## Highlights of Version 17
+## Highlights of Version 18
 1. **ColorOS 17 Colors & Physics-Based Fluid Animations (`src/app/globals.css`, `tailwind.config.ts`, `CosPaletteSwitcher.tsx`):**
    - **4 Live ColorOS 17 Accent Palettes:** Switch live in the top bar between **Luminous Azure** (`#0066FF`), **Aquamorphic Emerald** (`#059669`), **Sunrise Coral** (`#EF4444`), and **Nebula Violet** (`#6D28D9`)—persisted with zero FOUC via pre-hydration script.
    - **Luminous Motion Engine:** Drifting GPU-composited `.cos-aurora-bg` ambient mesh, spring page/card entrance animations (`.cos-page-enter`, `.cos-stagger`, `.cos-pop-enter`), elastic press physics (`cubic-bezier(0.22, 1, 0.36, 1)`), animated `.cos-progress-shimmer` booking rail, and full `@media (prefers-reduced-motion: reduce)` compliance.
@@ -14,16 +14,17 @@
 
 ## Quick Setup & Deploy
 ```bash
-cd travel-one-v17
+cd TRAVELONE-main
 npm install --include=dev --legacy-peer-deps
-cp .env.example .env      # Set DATABASE_URL, AUTH_SECRET (32+ chars), ENCRYPTION_KEY (32+ chars), CRON_SECRET, GEMINI_API_KEY / OPENAI_API_KEY
-npx prisma db push        # Syncs all 39 PostgreSQL models (adds User.consentJson)
-npm run db:seed           # Seeds Super Admin, TravelOne defaults & WELCOME10 promo
-npm run typecheck         # Confirms zero TypeScript errors
-npm run test              # Runs all 7 Vitest suites
-npm run build             # Confirms production Next.js + Prisma build
+Copy `.env.example` to `.env` and set `DATABASE_URL`, `AUTH_SECRET` (32+ chars), `ENCRYPTION_KEY` (32+ chars), `CRON_SECRET`, and an AI provider key if AI features are enabled.
+
+For a new database, review the Prisma schema and run `npx prisma db push` against that database. For an existing production database, take a backup and review the schema diff before applying it. This repository does not contain a complete initial migration baseline, so do not assume `prisma migrate deploy` can bootstrap a fresh database.
+
+To create the first administrator, set `SEED_ADMIN_EMAIL` and a unique `SEED_ADMIN_PASSWORD` of at least 16 characters, then run `npm run db:seed` once in a controlled environment. Public email, phone, and Google registration create employee accounts only. Never commit seed credentials.
+
+Useful local checks: `npm run typecheck`, `npm run test`, and `npm run build`.
 ```
 
 Ride provider sandbox setup: [Uber, Ola, and Rapido integration notes](docs/ride-provider-apis.md).
 
-Production startup (`npm run start:prod`, also used by Render) only starts Next.js. For a new empty database, run the setup schema step above before the first deploy. For a planned schema change to an existing database, review and apply the change separately after taking a backup; ordinary application starts and restarts must not change the schema.
+Production startup (`npm run start:prod`, also used by Render) only starts Next.js. On the current free Render plan, apply schema changes manually after backup and staging review, then run the seed command once if bootstrapping an administrator. Ordinary application starts and restarts do not change the schema. Configure S3-compatible storage before production document uploads; local disk is not durable on Render. Payment and direct booking execution stay disabled in production until live payment and transport adapters are implemented and verified.

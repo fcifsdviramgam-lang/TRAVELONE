@@ -985,33 +985,42 @@ export function planMultimodalJourneys(
   // Deterministic multi-objective tagging (organic winners never hijacked by sponsored listings)
   const organic = filtered.filter((j) => !j.isSponsored);
   if (organic.length > 0) {
-    const cheapest = [...organic].sort((a, b) => a.totalFareInr - b.totalFareInr)[0];
-    const fastest = [...organic].sort((a, b) => a.totalDurationMin - b.totalDurationMin)[0];
-    const eco = [...organic].sort((a, b) => a.totalCarbonKg - b.totalCarbonKg)[0];
-    const comfortable = [...organic].sort((a, b) => {
+    const bestOverall = organic.find((j) => j.category === "Best Overall");
+    organic.forEach((j) => { j.category = "Alternative"; });
+    const assigned = new Set<string>();
+    if (bestOverall) {
+      bestOverall.category = "Best Overall";
+      assigned.add(bestOverall.id);
+    }
+    const choose = (sorted: typeof organic) => {
+      const winner = sorted.find((j) => !assigned.has(j.id));
+      if (winner) assigned.add(winner.id);
+      return winner;
+    };
+    const cheapest = choose([...organic].sort((a, b) => a.totalFareInr - b.totalFareInr));
+    const fastest = choose([...organic].sort((a, b) => a.totalDurationMin - b.totalDurationMin));
+    const eco = choose([...organic].sort((a, b) => a.totalCarbonKg - b.totalCarbonKg));
+    const comfortable = choose([...organic].sort((a, b) => {
       const scoreA = (a.accessibleFriendly ? 2 : 0) + (a.seniorFriendly ? 2 : 0) - a.transfersCount;
       const scoreB = (b.accessibleFriendly ? 2 : 0) + (b.seniorFriendly ? 2 : 0) - b.transfersCount;
       return scoreB - scoreA;
-    })[0];
+    }));
 
-    if (req.seniors > 0 && comfortable.seniorFriendly) {
-      comfortable.category = "Senior Citizen-Friendly";
-    } else if (req.accessibleOnly && comfortable.accessibleFriendly) {
-      comfortable.category = "Accessible";
-    } else if (req.children > 0 && comfortable.transfersCount === 0) {
-      comfortable.category = "Family-Friendly";
-    } else if (comfortable.category === "Fewest Transfers" && comfortable.transfersCount === 0) {
-      comfortable.category = "Most Comfortable";
-    }
-
-    if (cheapest && cheapest.id !== fastest?.id) cheapest.category = "Cheapest";
+    if (cheapest) cheapest.category = "Cheapest";
     if (fastest) fastest.category = "Fastest";
-    if (eco && eco.id !== cheapest?.id && eco.id !== fastest?.id) eco.category = "Eco-Friendly";
+    if (eco) eco.category = "Eco-Friendly";
+    if (comfortable) {
+      if (req.seniors > 0 && comfortable.seniorFriendly) comfortable.category = "Senior Citizen-Friendly";
+      else if (req.accessibleOnly && comfortable.accessibleFriendly) comfortable.category = "Accessible";
+      else if (req.children > 0 && comfortable.transfersCount === 0) comfortable.category = "Family-Friendly";
+      else comfortable.category = "Most Comfortable";
+    }
   }
 
   // Sort: Best Overall -> Fastest -> Cheapest -> Others -> Sponsored clearly last
   const priorityOrder: Record<string, number> = {
     "Best Overall": 1,
+    Alternative: 11,
     Fastest: 2,
     Cheapest: 3,
     "Most Comfortable": 4,

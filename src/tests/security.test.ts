@@ -110,11 +110,38 @@ describe("TravelOne v9 Security & Regression Verification Suite", () => {
     expect(res.relaxedNotice).toContain("No routes matched");
   });
 
-  it("keeps in-memory rate limit buckets bounded under load", () => {
+  it("keeps in-memory rate limit buckets bounded under load", async () => {
     for (let i = 0; i < 20; i++) {
-      checkRateLimit(`evict-test-${i}`, 5, 60_000);
+      await checkRateLimit(`evict-test-${i}`, 5, 60_000);
     }
     expect(getRateLimitBucketCount()).toBeLessThanOrEqual(5000);
+  });
+
+  it("enforces the request ceiling for a rolling rate-limit window", async () => {
+    const key = `limit-test-${Date.now()}`;
+    expect((await checkRateLimit(key, 2, 60_000)).allowed).toBe(true);
+    expect((await checkRateLimit(key, 2, 60_000)).allowed).toBe(true);
+    const blocked = await checkRateLimit(key, 2, 60_000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it("assigns distinct recommendation labels instead of repeating cheapest or fastest", () => {
+    const options = planMultimodalJourneys({
+      origin: "Ahmedabad",
+      destination: "Mumbai",
+      tripType: "one_way",
+      travelDate: "2026-12-05",
+      departureTime: "07:00",
+      adults: 1,
+      children: 0,
+      seniors: 0,
+      luggage: "medium",
+    });
+    const labels = options.filter((j) => !j.isSponsored).map((j) => j.category);
+    for (const winner of ["Best Overall", "Cheapest", "Fastest", "Eco-Friendly"]) {
+      expect(labels.filter((label) => label === winner).length).toBeLessThanOrEqual(1);
+    }
   });
 
   it("signs and verifies journey quotes and rejects tampered or expired fares", () => {

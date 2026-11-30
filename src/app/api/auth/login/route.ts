@@ -16,7 +16,7 @@ const loginSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`login:${getClientIp(req)}`, 15, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`login:${getClientIp(req)}`, 15, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many sign-in attempts. Please wait ${rl.retryAfterSec}s.` },

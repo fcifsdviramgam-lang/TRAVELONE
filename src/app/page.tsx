@@ -22,6 +22,15 @@ const POPULAR_ROUTES = [
   { origin: "Bengaluru, Karnataka", destination: "Chennai, Tamil Nadu", note: "Rail, Flight & Metro Connectivity" },
 ];
 
+const PUBLIC_NAV_ITEMS = [
+  { href: "/autonomous", label: "AI Auto-Book" },
+  { href: "/plan", label: "Journey Planner" },
+  { href: "/live", label: "Live Trips" },
+  { href: "/ai", label: "TravelOne AI" },
+  { href: "/partner", label: "Partners" },
+  { href: "/support", label: "Support" },
+];
+
 // Keep the landing page static. Account and role checks belong to protected routes.
 export default function HomePage() {
   const modeList = Object.values(TRANSPORT_MODES);
@@ -47,14 +56,7 @@ export default function HomePage() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
-            {[
-              { href: "/autonomous", label: "AI Auto-Book" },
-              { href: "/plan", label: "Journey Planner" },
-              { href: "/live", label: "Live Trips" },
-              { href: "/ai", label: "TravelOne AI" },
-              { href: "/partner", label: "Partners" },
-              { href: "/support", label: "Support" },
-            ].map((nav) => (
+            {PUBLIC_NAV_ITEMS.map((nav) => (
               <Link
                 key={nav.label}
                 href={nav.href}
@@ -65,6 +67,13 @@ export default function HomePage() {
               </Link>
             ))}
           </nav>
+
+          <details className="md:hidden relative">
+            <summary aria-label="Open site navigation" className="list-none cursor-pointer rounded-full border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold">Menu</summary>
+            <nav aria-label="Main navigation" className="absolute right-0 top-12 z-50 w-52 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2 shadow-xl">
+              {PUBLIC_NAV_ITEMS.map((item) => <Link key={item.href} href={item.href} className="block rounded-xl px-3 py-2.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800">{item.label}</Link>)}
+            </nav>
+          </details>
 
           <div className="flex items-center gap-2">
             <CosPaletteSwitcher />

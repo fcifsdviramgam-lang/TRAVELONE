@@ -16,7 +16,7 @@ const reqSchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const rl = checkRateLimit(`otp-req:${getClientIp(req)}`, 6, 10 * 60 * 1000);
+  const rl = await checkRateLimit(`otp-req:${getClientIp(req)}`, 6, 10 * 60 * 1000);
   if (!rl.allowed) {
     return NextResponse.json(
       { error: `Too many OTP requests. Please wait ${rl.retryAfterSec}s.` },
@@ -35,7 +35,6 @@ export async function POST(req: Request) {
   let user = await prisma.user.findFirst({ where: { phone: normalizedPhone } });
   if (!user) {
     const syntheticEmail = `mobile_${normalizedPhone.replace(/\+/g, "")}@travelone.local`;
-    const userCount = await prisma.user.count();
     user = await prisma.user.upsert({
       where: { email: syntheticEmail },
       update: { phone: normalizedPhone, otpCodeHash: otpHash, otpExpiry },
@@ -44,7 +43,7 @@ export async function POST(req: Request) {
         phone: normalizedPhone,
         fullName: `Traveler ${normalizedPhone.slice(-4)}`,
         authProvider: "mobile_otp",
-        role: userCount === 0 ? "super_admin" : "employee",
+        role: "employee",
         otpCodeHash: otpHash,
         otpExpiry,
       },

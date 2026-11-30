@@ -39,6 +39,7 @@ export default function AiWorkspacePage() {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  const [includeDocuments, setIncludeDocuments] = useState(false);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
@@ -134,7 +135,7 @@ export default function AiWorkspacePage() {
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, conversationId: activeConvId, contextRoute: "/ai" }),
+        body: JSON.stringify({ message, conversationId: activeConvId, contextRoute: "/ai", includeDocuments }),
       });
       const data = await res.json();
       if (res.ok && data.reply) {
@@ -479,8 +480,13 @@ export default function AiWorkspacePage() {
             e.preventDefault();
             sendMessage();
           }}
-          className="flex gap-2"
+          className="space-y-2"
         >
+          <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <input type="checkbox" checked={includeDocuments} onChange={(e) => setIncludeDocuments(e.target.checked)} className="mt-0.5" />
+            <span>Include relevant saved document excerpts with AI messages while this setting is enabled. Matching text will be sent to the configured AI provider.</span>
+          </label>
+          <div className="flex gap-2">
           <button
             type="button"
             onClick={toggleVoiceInput}
@@ -506,6 +512,7 @@ export default function AiWorkspacePage() {
           >
             <Send className="w-4 h-4" /> Send
           </button>
+          </div>
         </form>
       </div>
 
