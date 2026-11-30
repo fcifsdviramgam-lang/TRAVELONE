@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { parseJsonBody } from "@/lib/http";
 import {
   verifyRazorpayCheckoutSignature,
+  verifyRazorpayPaymentCaptured,
   verifyStripePaymentIntentSucceeded,
 } from "@/lib/payments/gateway";
 import { logAudit } from "@/lib/audit";
@@ -27,6 +28,12 @@ export async function POST(req: Request) {
   if (!order || order.userId !== user.id) {
     return NextResponse.json({ error: "Payment order not found." }, { status: 404 });
   }
+  if (process.env.NODE_ENV === "production" && order.gateway === "sandbox") {
+    return NextResponse.json(
+      { error: "Sandbox payments cannot verify a production order." },
+      { status: 403 }
+    );
+  }
   if (order.status === "verified") {
     return NextResponse.json({ verified: true, lifecycleState: "PAYMENT_VERIFIED", alreadyVerified: true });
   }
@@ -48,11 +55,31 @@ export async function POST(req: Request) {
     if (!ok) {
       return NextResponse.json({ error: "Invalid Razorpay payment signature." }, { status: 401 });
     }
-  } else if (order.gateway === "stripe") {
-    const res = await verifyStripePaymentIntentSucceeded(d.gatewayPaymentId);
-    if (!res.succeeded) {
+    const providerCheck = await verifyRazorpayPaymentCaptured({
+      orderId: order.gatewayOrderId,
+      paymentId: d.gatewayPaymentId,
+      expectedAmountPaise: Math.round(Number(order.amountInr) * 100),
+    });
+    if (!providerCheck.captured) {
       return NextResponse.json(
-        { error: res.error || "Stripe PaymentIntent is not captured yet." },
+        { error: providerCheck.error || "Razorpay payment could not be verified." },
+        { status: 402 }
+      );
+    }
+  } else if (order.gateway === "stripe") {
+    if (d.gatewayPaymentId !== order.gatewayOrderId) {
+      return NextResponse.json({ error: "PaymentIntent does not belong to this order." }, { status: 401 });
+    }
+    const res = await verifyStripePaymentIntentSucceeded(d.gatewayPaymentId);
+    const expectedAmountInr = Number(order.amountInr);
+    if (
+      !res.succeeded ||
+      res.currency !== "INR" ||
+      res.amountInr === undefined ||
+      Math.round(res.amountInr * 100) !== Math.round(expectedAmountInr * 100)
+    ) {
+      return NextResponse.json(
+        { error: res.error || "Stripe payment amount or currency does not match this order." },
         { status: 402 }
       );
     }

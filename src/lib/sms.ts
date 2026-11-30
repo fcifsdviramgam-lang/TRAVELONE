@@ -1,16 +1,13 @@
 export async function sendMobileOtpSms(params: {
   phone: string;
   otp: string;
-}): Promise<{ delivered: boolean; mode: "gateway" | "dev-preview" }> {
-  const provider = (process.env.SMS_PROVIDER || "dev").toLowerCase();
-  const apiKey = process.env.SMS_API_KEY?.trim();
-
-  if (provider !== "dev" && apiKey) {
-    // Hook for authorized Indian SMS gateways (e.g., MSG91 / Twilio / Kaleyra)
-    console.info(`[TravelOne SMS ${provider}] Dispatched OTP to ${params.phone}`);
-    return { delivered: true, mode: "gateway" };
+}): Promise<{ delivered: boolean; mode: "unavailable" | "dev-preview" }> {
+  // No production SMS gateway is implemented in this repository. Never claim
+  // delivery based only on environment-variable presence and never log an OTP.
+  void params;
+  if (process.env.NODE_ENV === "production") {
+    return { delivered: false, mode: "unavailable" };
   }
 
-  console.info(`[TravelOne Dev OTP] Phone ${params.phone} -> OTP: ${params.otp}`);
   return { delivered: false, mode: "dev-preview" };
 }

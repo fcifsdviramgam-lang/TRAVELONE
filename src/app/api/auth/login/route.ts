@@ -9,10 +9,11 @@ import {
 } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/http";
 
 const loginSchema = z.object({
   email: z.string().email().toLowerCase(),
-  password: z.string().min(1),
+  password: z.string().min(1).max(128),
 });
 
 export async function POST(req: Request) {
@@ -25,11 +26,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const parsed = loginSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 400 });
-    }
+    const parsed = await parseJsonBody(req, loginSchema);
+    if (parsed.error) return NextResponse.json({ error: "Invalid email or password" }, { status: parsed.error.status });
 
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email },

@@ -3,14 +3,14 @@
 **Brand:** TravelOne  
 **Tagline:** *One Platform. Every Transport. Door to Door.*
 
-## Highlights of Version 18
+## Current traveler capabilities
 1. **ColorOS 17 Colors & Physics-Based Fluid Animations (`src/app/globals.css`, `tailwind.config.ts`, `CosPaletteSwitcher.tsx`):**
    - **4 Live ColorOS 17 Accent Palettes:** Switch live in the top bar between **Luminous Azure** (`#0066FF`), **Aquamorphic Emerald** (`#059669`), **Sunrise Coral** (`#EF4444`), and **Nebula Violet** (`#6D28D9`)—persisted with zero FOUC via pre-hydration script.
    - **Luminous Motion Engine:** Drifting GPU-composited `.cos-aurora-bg` ambient mesh, spring page/card entrance animations (`.cos-page-enter`, `.cos-stagger`, `.cos-pop-enter`), elastic press physics (`cubic-bezier(0.22, 1, 0.36, 1)`), animated `.cos-progress-shimmer` booking rail, and full `@media (prefers-reduced-motion: reduce)` compliance.
-2. **Dedicated Ticket Wallet (`/wallet`):** ColorOS 17 card-stack wallet unifying all confirmed bookings, QR boarding passes, PNRs, one-tap **Save Offline** (`/offline` with `/_next/static/*` Service Worker caching), `.ics` calendar export, GST receipts, navigation links, and official-ticket disclaimers.
-3. **Dedicated Cancellation & Refund Dashboard (`/refunds`, `/api/bookings/refunds`):** View active bookings, cancellations, disclosed non-refundable provider fees, and full/partial refund status with one-click cancellation and atomic refund settlement.
-4. **Structured OpenAI Function Calling & DPDP Consents (`src/lib/ai/function-caller.ts`, `src/lib/notifications/dispatch.ts`, `/api/profile/consent`):** Safe read-only OpenAI tool-calling loop excluding payment/booking mutations, plus explicit Email/SMS/WhatsApp notification consents and passenger data-retention settings on `/profile`.
-5. **Two-Step Live Gateway Checkout Sheet on `/autonomous`:** Handles live Razorpay/Stripe `requiresClientCheckout` orders directly inside Stage 3 via `/api/payments/verify` before triggering the Saga Orchestrator.
+2. **Journey planning (`/plan`):** Compare direct and multimodal route estimates, select exact pickup and drop-off points, set travel preferences, and review planned transfers.
+3. **Provider checks and handoffs:** Partner database inventory can be rechecked; other legs direct travellers to providers for verification and booking. The planner does not currently book or charge for a complete journey.
+4. **AI trip assistance:** Natural-language interpretation and route recommendations are advisory. The rule-based planner remains available without an AI key.
+5. **Sandbox booking modules:** Some wallet, cancellation, payment and saga flows are simulation or development capabilities; they must not be represented as provider confirmations or live checkout.
 
 ## Quick Setup & Deploy
 ```bash

@@ -16,12 +16,12 @@ export const metadata: Metadata = {
     template: "%s | TravelOne",
   },
   description:
-    "AI-powered multimodal door-to-door transportation platform connecting flights, trains, buses, metros, autos, cabs, and bike taxis.",
+    "Plan door-to-door journeys across India. Compare transport options, review estimated legs and transfer buffers, and check provider availability where supported.",
   manifest: "/manifest.json",
   openGraph: {
     title: "TravelOne — One Platform. Every Transport. Door to Door.",
     description:
-      "Search, compare, verify, pay once, and track flights, trains, buses, metros, autos, and cabs door to door.",
+      "Search and compare door-to-door travel options across India. Prices and schedules are estimates unless clearly marked as partner-listed.",
     type: "website",
     siteName: "TravelOne",
   },
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "TravelOne — One Platform. Every Transport. Door to Door.",
     description:
-      "Door-to-door AI multimodal trip planner, verified booking orchestrator, and live tracker.",
+      "Door-to-door journey planner for India with route estimates and provider handoffs.",
   },
 };
 

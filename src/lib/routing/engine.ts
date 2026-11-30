@@ -1015,6 +1015,35 @@ export function planMultimodalJourneys(
       else if (req.children > 0 && comfortable.transfersCount === 0) comfortable.category = "Family-Friendly";
       else comfortable.category = "Most Comfortable";
     }
+
+    // Categories are assigned after the individual route templates are built.
+    // Regenerate the rationale here so it describes the final ranked option.
+    for (const journey of organic) {
+      const priceQualifier = journey.priceVerificationStatus === "partner_verified" ? "listed" : "estimated";
+      switch (journey.category) {
+        case "Best Overall":
+          journey.explanation = "A balanced option across planner-estimated fare, travel time, transfers and walking. Verify every leg with its operator.";
+          break;
+        case "Cheapest":
+          journey.explanation = `Lowest ${priceQualifier} total among the routes shown. Verify the final fare and fees with each operator.`;
+          break;
+        case "Fastest":
+          journey.explanation = "Shortest planner-estimated door-to-door time among the routes shown. Operator schedules and transfer times are not confirmed.";
+          break;
+        case "Eco-Friendly":
+          journey.explanation = "Lowest modeled emissions among the routes shown, based on the transport modes in this itinerary; emissions are estimates.";
+          break;
+        case "Most Comfortable":
+        case "Family-Friendly":
+        case "Senior Citizen-Friendly":
+        case "Accessible":
+          journey.explanation = `Selected using the planner's transfer, walking and accessibility rules. Confirm vehicle and station facilities with operators.`;
+          break;
+        case "Alternative":
+          journey.explanation = "Alternative route. Compare its estimated time, price and transfer details before choosing.";
+          break;
+      }
+    }
   }
 
   // Sort: Best Overall -> Fastest -> Cheapest -> Others -> Sponsored clearly last
@@ -1075,6 +1104,10 @@ export function planMultimodalJourneysDetailed(
     if (req.preferredModes && req.preferredModes.length > 0 && !j.modesUsed.some((m) => req.preferredModes!.includes(m))) {
       return false;
     }
+    if (req.requiredArrivalTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(req.requiredArrivalTime)) {
+      const deadlineMs = Date.parse(`${req.travelDate}T${req.requiredArrivalTime}:00+05:30`);
+      if (Number.isFinite(deadlineMs) && Date.parse(j.arrivalAt) > deadlineMs) return false;
+    }
     return true;
   });
 
@@ -1082,9 +1115,11 @@ export function planMultimodalJourneysDetailed(
     journeys: all,
     filtersRelaxed: !strictlyMatches,
     relaxedNotice: !strictlyMatches
-      ? (req.strictFilters
-        ? "No routes match your filters. Edit your preferences and search again; no filters were relaxed."
-        : "No routes matched all strict filter criteria (budget, accessibility, transfer cap, or excluded modes). Showing closest available alternatives instead.")
+      ? (req.requiredArrivalTime
+        ? `No routes were found meeting all selected filters, including arrival by ${req.requiredArrivalTime}. No filters were relaxed.`
+        : req.strictFilters
+          ? "No routes match your filters. Edit your preferences and search again; no filters were relaxed."
+          : "No routes matched all strict filter criteria (budget, accessibility, transfer cap, or excluded modes). Showing closest available alternatives instead.")
       : null,
   };
 }

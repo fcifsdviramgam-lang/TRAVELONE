@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import crypto from "crypto";
 import { hasPermission } from "@/lib/auth";
 import { formatINR, buildUberDeepLink } from "@/lib/format";
@@ -8,7 +8,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { parseOcrJson, isSupportedImageMime } from "@/lib/ocr";
 import { buildGoogleAuthUrl } from "@/lib/google-oauth";
 import { generatePackingChecklist } from "@/lib/packing";
-import { buildSignedS3Request } from "@/lib/s3";
+import { buildSignedS3Request, s3DeleteObject } from "@/lib/s3";
 import { calculateGroupSplit } from "@/lib/split";
 import { generateTripDossierDocx } from "@/lib/docx-export";
 import { planMultimodalJourneys } from "@/lib/routing/engine";
@@ -19,6 +19,24 @@ import { formatMoney, convertFromINR } from "@/lib/currency";
 import { interpretWmoCode } from "@/lib/weather";
 
 describe("TravelOne v8 Complete Production Test Suite", () => {
+  it("surfaces cloud storage delete failures but accepts already-absent objects", async () => {
+    const config = {
+      endpoint: "https://r2.example.com",
+      region: "auto",
+      bucket: "b",
+      accessKeyId: "AK",
+      secretAccessKey: "SK",
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 503 }).mockResolvedValueOnce({ ok: false, status: 404 });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(s3DeleteObject(config, "a.pdf")).rejects.toThrow("Cloud S3 delete failed (503)");
+      await expect(s3DeleteObject(config, "a.pdf")).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("plans realistic door-to-door multimodal journeys with mandatory transfer buffers", () => {
     const results = planMultimodalJourneys({
       origin: "Mehsana, Gujarat",

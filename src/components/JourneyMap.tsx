@@ -156,7 +156,7 @@ export default function JourneyMap({
                   setActiveSegIdx(idx);
                 }
               }}
-              className="cursor-pointer focus:outline-none"
+              className="cursor-pointer focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
             >
               <path
                 d={`M ${line.x1} ${line.y1} Q ${line.midX} ${line.midY} ${line.x2} ${line.y2}`}

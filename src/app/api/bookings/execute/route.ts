@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { parseJsonBody } from "@/lib/http";
 import { executeAuthorizedBookingSaga } from "@/lib/booking/orchestrator";
+import { productionBookingDisabledResponse } from "@/lib/booking/execution-policy";
 
 const executeSchema = z.object({
   tripRequestId: z.string().uuid(),
@@ -16,13 +17,8 @@ const executeSchema = z.object({
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json(
-      { error: "Automatic provider booking is not available yet. Use the provider links to book each leg directly." },
-      { status: 503 }
-    );
-  }
+  const bookingDisabled = productionBookingDisabledResponse();
+  if (bookingDisabled) return bookingDisabled;
 
   const parsed = await parseJsonBody(req, executeSchema);
   if (parsed.error) return parsed.error;

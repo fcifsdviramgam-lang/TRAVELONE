@@ -8,6 +8,7 @@ import { signJourneyQuote } from "@/lib/booking/quote-signature";
 import { doorPointSchema, doorSelectionIssue } from "@/lib/routing/door-location";
 import { signRecommendation } from "@/lib/booking/recommendation-token";
 import { signAvailability } from "@/lib/booking/availability";
+import { parseJsonBody } from "@/lib/http";
 import type { CompleteJourneyOption, TransportMode } from "@/lib/providers/types";
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => {
@@ -41,7 +42,7 @@ const searchSchema = z.object({
       })
     )
     .optional(),
-  requiredArrivalTime: z.string().optional(),
+  requiredArrivalTime: timeString.optional(),
   adults: z.coerce.number().int().min(0).max(20).default(1),
   children: z.coerce.number().int().min(0).max(15).default(0),
   seniors: z.coerce.number().int().min(0).max(15).default(0),
@@ -91,14 +92,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
-    const parsed = searchSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid search criteria" },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonBody(req, searchSchema);
+    if (parsed.error) return parsed.error;
 
     const d = parsed.data;
     const extras = d.tripType === "multi_city" ? d.extraStops?.slice(0, 3) ?? [] : [];
@@ -172,6 +167,7 @@ export async function POST(req: Request) {
         ? planMultimodalJourneys(
             {
               ...baseReq,
+              requiredArrivalTime: undefined,
               origin: d.destination,
               destination: d.origin,
               originPoint: d.destinationPoint,
@@ -198,6 +194,7 @@ export async function POST(req: Request) {
             options: planMultimodalJourneys(
               {
                 ...baseReq,
+                requiredArrivalTime: undefined,
                 origin: stop.origin,
                 destination: stop.destination,
                 originPoint: stop.originPoint,

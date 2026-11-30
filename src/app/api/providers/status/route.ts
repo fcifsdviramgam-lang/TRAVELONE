@@ -6,6 +6,7 @@ export async function GET() {
   const summary = {
     total: providers.length,
     live: providers.filter((p) => p.runtimeStatus === "live").length,
+    configured: providers.filter((p) => p.runtimeStatus === "configured").length,
     unconfigured: providers.filter((p) => p.runtimeStatus === "unconfigured").length,
     degraded: providers.filter((p) => p.runtimeStatus === "degraded").length,
     disabled: providers.filter((p) => p.runtimeStatus === "disabled").length,

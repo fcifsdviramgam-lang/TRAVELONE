@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { getAllProviderHealth, recordProviderFailure, recordProviderSuccess } from "@/lib/providers/circuit-breaker";
 import type { JourneySegment, TransportMode } from "@/lib/providers/types";
+import { isDuffelLiveToken } from "@/lib/providers/duffel-live";
+import { isTestToken } from "@/lib/providers/duffel-sandbox";
 
 export type ProviderCategory = "flight" | "railway" | "bus" | "taxi_local" | "maps_routing";
 export type BookingMode = "automatic" | "assisted" | "info_only";
@@ -36,7 +38,7 @@ export interface ProviderStatusEntry extends ProviderDefinition {
   isEnabled: boolean;
   credentialsConfigured: boolean;
   effectiveBookingMode: BookingMode;
-  runtimeStatus: "live" | "sandbox" | "unconfigured" | "degraded" | "disabled";
+  runtimeStatus: "live" | "sandbox" | "configured" | "unconfigured" | "degraded" | "disabled";
   avgResponseMs: number;
   circuitState: string;
   lastCheckedAt: string | null;
@@ -66,16 +68,16 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     category: "flight",
     modes: ["flight"],
     requiredEnvVars: ["AMADEUS_CLIENT_ID", "AMADEUS_CLIENT_SECRET"],
-    defaultBookingMode: "automatic",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
-    supportsDirectBooking: true,
+    defaultBookingMode: "assisted",
+    supportsLiveSearch: false,
+    supportsAvailability: false,
+    supportsDirectBooking: false,
     supportsAssistedBooking: true,
-    supportsCancellation: true,
-    supportsRefundTracking: true,
+    supportsCancellation: false,
+    supportsRefundTracking: false,
     officialBookingUrl: "https://developers.amadeus.com/",
     cacheTtlSec: 60,
-    commercialNotes: "Free Self-Service test tier available; production booking requires Amadeus Enterprise / IATA consolidator.",
+    commercialNotes: "The current app adapter searches offers only; booking needs a separate order flow and a production ticketing agreement.",
   },
   {
     providerKey: "duffel",
@@ -83,16 +85,16 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     category: "flight",
     modes: ["flight"],
     requiredEnvVars: ["DUFFEL_API_KEY"],
-    defaultBookingMode: "automatic",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
-    supportsDirectBooking: true,
+    defaultBookingMode: "assisted",
+    supportsLiveSearch: false,
+    supportsAvailability: false,
+    supportsDirectBooking: false,
     supportsAssistedBooking: true,
-    supportsCancellation: true,
-    supportsRefundTracking: true,
+    supportsCancellation: false,
+    supportsRefundTracking: false,
     officialBookingUrl: "https://duffel.com/",
     cacheTtlSec: 60,
-    commercialNotes: "Pay-as-you-go flight booking API with sandbox mode and instant order creation.",
+    commercialNotes: "TravelOne has an admin-only test-mode booking pilot. Production traveler booking is not implemented or enabled.",
   },
   {
     providerKey: "irctc_partner",
@@ -102,14 +104,14 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     requiredEnvVars: ["IRCTC_PARTNER_API_KEY"],
     defaultBookingMode: "assisted",
     supportsLiveSearch: false,
-    supportsAvailability: true,
+    supportsAvailability: false,
     supportsDirectBooking: false,
     supportsAssistedBooking: true,
     supportsCancellation: false,
     supportsRefundTracking: false,
     officialBookingUrl: "https://www.irctc.co.in/nget/train-search",
     cacheTtlSec: 90,
-    commercialNotes: "Requires official IRCTC B2B / Principal Service Provider (PSP) commercial agreement. Falls back to Assisted Booking.",
+    commercialNotes: "No TravelOne rail search or booking adapter is implemented. Future access requires an authorized partner and tested adapter.",
   },
   {
     providerKey: "rail_enquiry",
@@ -118,15 +120,15 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["train", "suburban_train"],
     requiredEnvVars: ["RAIL_ENQUIRY_API_KEY"],
     defaultBookingMode: "info_only",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
+    supportsLiveSearch: false,
+    supportsAvailability: false,
     supportsDirectBooking: false,
     supportsAssistedBooking: true,
     supportsCancellation: false,
     supportsRefundTracking: false,
     officialBookingUrl: "https://www.indianrail.gov.in/enquiry/StaticPages/StaticEnquiry.jsp",
     cacheTtlSec: 90,
-    commercialNotes: "Live schedule/PNR/seat enquiry via authorized rail data aggregator.",
+    commercialNotes: "No TravelOne rail feed adapter is implemented. Future access requires an authorized feed and tested adapter.",
   },
   {
     providerKey: "redbus",
@@ -135,15 +137,15 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["private_bus", "intercity_bus"],
     requiredEnvVars: ["REDBUS_API_KEY"],
     defaultBookingMode: "assisted",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
-    supportsDirectBooking: true,
+    supportsLiveSearch: false,
+    supportsAvailability: false,
+    supportsDirectBooking: false,
     supportsAssistedBooking: true,
-    supportsCancellation: true,
-    supportsRefundTracking: true,
+    supportsCancellation: false,
+    supportsRefundTracking: false,
     officialBookingUrl: "https://www.redbus.in/",
     cacheTtlSec: 120,
-    commercialNotes: "Requires redBus Seatseller / B2B API credentials. Falls back to Assisted Booking link.",
+    commercialNotes: "No TravelOne redBus adapter is implemented. Future access requires approved partner credentials and a tested adapter.",
   },
   {
     providerKey: "abhibus",
@@ -152,15 +154,15 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["private_bus", "intercity_bus"],
     requiredEnvVars: ["ABHIBUS_API_KEY"],
     defaultBookingMode: "assisted",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
-    supportsDirectBooking: true,
+    supportsLiveSearch: false,
+    supportsAvailability: false,
+    supportsDirectBooking: false,
     supportsAssistedBooking: true,
-    supportsCancellation: true,
-    supportsRefundTracking: true,
+    supportsCancellation: false,
+    supportsRefundTracking: false,
     officialBookingUrl: "https://www.abhibus.com/",
     cacheTtlSec: 120,
-    commercialNotes: "Commercial B2B bus aggregator API; falls back to Assisted Booking when unconfigured.",
+    commercialNotes: "No TravelOne AbhiBus adapter is implemented. Future access requires approved partner credentials and a tested adapter.",
   },
   {
     providerKey: "gsrtc",
@@ -186,15 +188,15 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["cab", "auto"],
     requiredEnvVars: ["UBER_CLIENT_ID", "UBER_CLIENT_SECRET"],
     defaultBookingMode: "assisted",
-    supportsLiveSearch: true,
-    supportsAvailability: true,
+    supportsLiveSearch: false,
+    supportsAvailability: false,
     supportsDirectBooking: false,
     supportsAssistedBooking: true,
     supportsCancellation: false,
     supportsRefundTracking: false,
     officialBookingUrl: "https://m.uber.com/ul/",
     cacheTtlSec: 45,
-    commercialNotes: "Uber Central/Vouchers B2B API or official universal ride deep-link.",
+    commercialNotes: "TravelOne has an admin sandbox estimate check and external handoff; public live fares and ride requests are not wired.",
   },
   {
     providerKey: "ola",
@@ -211,7 +213,7 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     supportsRefundTracking: false,
     officialBookingUrl: "https://book.olacabs.com/",
     cacheTtlSec: 45,
-    commercialNotes: "Requires Ola Corporate/Partner agreement; displays honest estimate + official booking link.",
+    commercialNotes: "TravelOne has an admin sandbox estimate check and external handoff; public live fares and ride booking are not wired.",
   },
   {
     providerKey: "rapido",
@@ -237,7 +239,7 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["walk", "metro", "cab", "auto"],
     requiredEnvVars: ["GOOGLE_MAPS_API_KEY"],
     defaultBookingMode: "info_only",
-    supportsLiveSearch: true,
+    supportsLiveSearch: false,
     supportsAvailability: false,
     supportsDirectBooking: false,
     supportsAssistedBooking: false,
@@ -254,7 +256,7 @@ export const PROVIDER_CATALOG: ProviderDefinition[] = [
     modes: ["walk", "cab", "auto", "cycle_scooter"],
     requiredEnvVars: ["ORS_API_KEY"],
     defaultBookingMode: "info_only",
-    supportsLiveSearch: true,
+    supportsLiveSearch: false,
     supportsAvailability: false,
     supportsDirectBooking: false,
     supportsAssistedBooking: false,
@@ -330,17 +332,6 @@ export function resolveSegmentBookingMode(segment: JourneySegment): {
   }
 
   if (segment.mode === "flight") {
-    const hasLiveFlight =
-      areCredentialsConfigured(["AMADEUS_CLIENT_ID", "AMADEUS_CLIENT_SECRET"]) ||
-      areCredentialsConfigured(["DUFFEL_API_KEY"]);
-    if (hasLiveFlight) {
-      return {
-        bookingMode: "automatic",
-        officialBookingUrl: "https://duffel.com/",
-        guidance: "Live flight API connected — TravelOne can book automatically after your confirmation.",
-        travelOneBooksDirectly: true,
-      };
-    }
     return {
       bookingMode: "assisted",
       officialBookingUrl: `https://www.google.com/travel/flights?q=${encodeURIComponent(`${segment.fromName} to ${segment.toName}`)}`,
@@ -350,14 +341,11 @@ export function resolveSegmentBookingMode(segment: JourneySegment): {
   }
 
   if (segment.mode === "train" || segment.mode === "suburban_train") {
-    const hasRailApi = areCredentialsConfigured(["IRCTC_PARTNER_API_KEY"]);
     return {
-      bookingMode: hasRailApi ? "automatic" : "assisted",
+      bookingMode: "assisted",
       officialBookingUrl: "https://www.irctc.co.in/nget/train-search",
-      guidance: hasRailApi
-        ? "IRCTC authorized partner API connected — automatic booking enabled after approval."
-        : "IRCTC requires official portal login/OTP. Use Assisted Booking link and save your 10-digit PNR in TravelOne.",
-      travelOneBooksDirectly: hasRailApi,
+      guidance: "TravelOne has no rail booking adapter. Book on the official IRCTC portal and save your 10-digit PNR in TravelOne.",
+      travelOneBooksDirectly: false,
     };
   }
 
@@ -371,22 +359,17 @@ export function resolveSegmentBookingMode(segment: JourneySegment): {
   }
 
   if (segment.mode === "private_bus" || segment.mode === "intercity_bus") {
-    const hasBusApi =
-      areCredentialsConfigured(["REDBUS_API_KEY"]) || areCredentialsConfigured(["ABHIBUS_API_KEY"]);
     return {
-      bookingMode: hasBusApi ? "automatic" : "assisted",
+      bookingMode: "assisted",
       officialBookingUrl: "https://www.redbus.in/",
-      guidance: hasBusApi
-        ? "Bus partner API connected — automatic booking supported after approval."
-        : "Use the official redBus/AbhiBus link to select seats and return to save your booking ID.",
-      travelOneBooksDirectly: hasBusApi,
+      guidance: "TravelOne has no bus booking adapter. Use the provider portal to select seats and return to save your booking reference.",
+      travelOneBooksDirectly: false,
     };
   }
 
   if (segment.mode === "cab" || segment.mode === "auto" || segment.mode === "bike_taxi") {
-    const hasUber = areCredentialsConfigured(["UBER_CLIENT_ID", "UBER_CLIENT_SECRET"]);
     return {
-      bookingMode: hasUber ? "assisted" : "info_only",
+      bookingMode: "assisted",
       officialBookingUrl: "https://m.uber.com/ul/",
       guidance:
         "Local first/last-mile fare is estimated. Confirm ride on Uber/Ola/local operator at departure time; TravelOne has not booked this leg.",
@@ -513,7 +496,9 @@ export async function getMergedProviderCatalog(): Promise<ProviderStatusEntry[]>
   return PROVIDER_CATALOG.map((def) => {
     const db = byKey.get(def.providerKey);
     const isEnabled = db ? db.isEnabled : true;
-    const credentialsConfigured = areCredentialsConfigured(def.requiredEnvVars);
+    const credentialsConfigured = def.providerKey === "duffel"
+      ? isDuffelLiveToken(process.env.DUFFEL_API_KEY?.trim()) || isTestToken(process.env.DUFFEL_TEST_TOKEN?.trim())
+      : areCredentialsConfigured(def.requiredEnvVars);
     const breaker = healthMap.get(def.providerKey.toLowerCase());
     const circuitState = breaker?.state || "CLOSED";
 
@@ -523,18 +508,22 @@ export async function getMergedProviderCatalog(): Promise<ProviderStatusEntry[]>
     } else if (circuitState === "OPEN") {
       runtimeStatus = "degraded";
     } else if (credentialsConfigured) {
-      runtimeStatus = "live";
+      // A secret proves configuration only, not API health, live approval, or
+      // that this app implements the provider capability.
+      runtimeStatus = def.providerKey === "duffel" && !isDuffelLiveToken(process.env.DUFFEL_API_KEY?.trim()) &&
+        isTestToken(process.env.DUFFEL_TEST_TOKEN?.trim()) ? "sandbox" : "configured";
     } else {
       runtimeStatus = "unconfigured";
     }
 
+    const requestedBookingMode = (db?.bookingMode as BookingMode) || def.defaultBookingMode;
     const effectiveBookingMode: BookingMode = !isEnabled
       ? "info_only"
-      : credentialsConfigured
-      ? (db?.bookingMode as BookingMode) || def.defaultBookingMode
-      : def.supportsAssistedBooking
-      ? "assisted"
-      : "info_only";
+      : requestedBookingMode === "automatic" && !def.supportsDirectBooking
+      ? def.supportsAssistedBooking ? "assisted" : "info_only"
+      : !credentialsConfigured && def.providerKey !== "travelone_partner_fleet"
+      ? def.supportsAssistedBooking ? "assisted" : "info_only"
+      : requestedBookingMode;
 
     return {
       ...def,

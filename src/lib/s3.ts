@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { timingSafeEqual } from "crypto";
 
 export interface S3Config {
   endpoint: string;
@@ -137,5 +138,28 @@ export async function s3GetObject(config: S3Config, key: string): Promise<Buffer
 
 export async function s3DeleteObject(config: S3Config, key: string): Promise<void> {
   const { url, headers } = buildSignedS3Request({ config, method: "DELETE", key });
-  await fetch(url, { method: "DELETE", headers }).catch(() => {});
+  const res = await fetch(url, { method: "DELETE", headers });
+  // Treat an already-absent object as deleted, but surface network/provider
+  // failures so document cleanup cannot silently leave private files behind.
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Cloud S3 delete failed (${res.status})`);
+  }
+}
+
+/** Performs a private, short-lived write/read/delete check without user data. */
+export async function verifyS3Connection(config: S3Config): Promise<void> {
+  const key = `travelone-health/${crypto.randomUUID()}.txt`;
+  const payload = crypto.randomBytes(32);
+  let cleanupNeeded = true;
+  try {
+    await s3PutObject(config, key, payload, "text/plain");
+    const readBack = await s3GetObject(config, key);
+    if (readBack.length !== payload.length || !timingSafeEqual(readBack, payload)) {
+      throw new Error("Cloud S3 read verification failed.");
+    }
+    await s3DeleteObject(config, key);
+    cleanupNeeded = false;
+  } finally {
+    if (cleanupNeeded) await s3DeleteObject(config, key);
+  }
 }

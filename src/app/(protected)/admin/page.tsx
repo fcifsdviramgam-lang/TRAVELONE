@@ -1,6 +1,7 @@
 "use client";
 import { AdminProviderMatrix } from "@/components/AdminProviderMatrix";
 import { AdminRideApiCheck } from "@/components/AdminRideApiCheck";
+import { AdminStorageCheck } from "@/components/AdminStorageCheck";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -318,8 +319,9 @@ export default function AdminPage() {
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-medium">
             <HardDrive className="w-3.5 h-3.5 text-blue-600" />{" "}
-            {storageMode === "s3-cloud" ? "Cloud S3/R2" : "Local Disk"}
+            {storageMode === "s3-cloud" ? "Cloud storage configured" : "Local Disk"}
           </span>
+          <AdminStorageCheck />
           <a
             href="/api/admin/backup"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium"

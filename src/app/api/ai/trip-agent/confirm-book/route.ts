@@ -7,6 +7,7 @@ import { assertModuleEnabled } from "@/lib/module-guard";
 import { parseJsonBody } from "@/lib/http";
 import { generateRecordCode } from "@/lib/format";
 import { verifyJourneyQuote } from "@/lib/booking/quote-signature";
+import { productionBookingDisabledResponse } from "@/lib/booking/execution-policy";
 import { runBookingSaga } from "@/lib/booking/saga";
 import { calculatePromoDiscount, executePaymentCapture } from "@/lib/payments/gateway";
 import { computeProposalPricing } from "@/lib/ai/auto-booker";
@@ -41,6 +42,8 @@ export async function POST(req: Request) {
   if (!hasPermission(user.role, "ai:use")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+  const bookingDisabled = productionBookingDisabledResponse();
+  if (bookingDisabled) return bookingDisabled;
 
   const parsed = await parseJsonBody(req, confirmSchema);
   if (parsed.error) return parsed.error;

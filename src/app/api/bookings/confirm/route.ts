@@ -6,6 +6,7 @@ import { parseJsonBody } from "@/lib/http";
 import { generateRecordCode } from "@/lib/format";
 import { enrichItinerary, runAvailabilityVerificationAgent } from "@/lib/ai/orchestrator";
 import { verifyJourneyQuote } from "@/lib/booking/quote-signature";
+import { productionBookingDisabledResponse } from "@/lib/booking/execution-policy";
 import { logAudit } from "@/lib/audit";
 import type { CompleteJourneyOption } from "@/lib/providers/types";
 
@@ -33,6 +34,8 @@ const confirmBookingSchema = z.object({
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const bookingDisabled = productionBookingDisabledResponse();
+  if (bookingDisabled) return bookingDisabled;
 
   const parsed = await parseJsonBody(req, confirmBookingSchema);
   if (parsed.error) return parsed.error;

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser, isElevatedRole } from "@/lib/auth";
 import { generateRecordCode } from "@/lib/format";
 import { runBookingSaga } from "@/lib/booking/saga";
+import { productionBookingDisabledResponse } from "@/lib/booking/execution-policy";
 import { strictSegmentSchema } from "@/lib/booking/validation";
 import { verifyJourneyQuote } from "@/lib/booking/quote-signature";
 import { calculatePromoDiscount, executePaymentCapture } from "@/lib/payments/gateway";
@@ -76,6 +77,11 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // The legacy booking route uses a sandbox capture and local saga references.
+  // Keep that path out of production until provider-backed booking is enabled.
+  const bookingDisabled = productionBookingDisabledResponse();
+  if (bookingDisabled) return bookingDisabled;
 
   let claimedPromoId: string | null = null;
   const reservedPartnerRoutes: { routeId: string; seats: number }[] = [];

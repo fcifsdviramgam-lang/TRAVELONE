@@ -12,10 +12,10 @@ export const availabilityText: Record<LegStatus, string> = {
 };
 
 /** Format the server's availability timestamp in the traveller's expected India time zone. */
-export function formatAvailabilityCheckedAt(value: string | Date): string | null {
+export function formatAvailabilityCheckedAt(value: string | Date, locale = "en-IN"): string | null {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
-  const formatted = new Intl.DateTimeFormat("en-IN", {
+  const formatted = new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "Asia/Kolkata",

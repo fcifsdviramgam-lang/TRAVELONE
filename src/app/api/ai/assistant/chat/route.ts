@@ -19,7 +19,7 @@ const assistantChatSchema = z.object({
   invokeTool: z
     .object({
       name: z.string().min(1),
-      args: z.record(z.unknown()),
+      args: z.record(z.string(), z.unknown()),
     })
     .optional(),
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MapPin, Search } from "lucide-react";
+import { useLanguage } from "@/components/LanguageContext";
 import { resolveHub, INDIAN_HUBS } from "@/lib/providers/hubs";
 import { fromPixels, pinLabel, toPixels, type DoorPoint, type Place } from "@/lib/routing/door-location";
 
@@ -10,6 +11,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
   name: string; value: string; point: DoorPoint | null;
   onChange: (label: string, point?: DoorPoint) => void;
 }) {
+  const { t } = useLanguage();
   const [panel, setPanel] = useState<"search" | "map" | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
   const [message, setMessage] = useState("");
@@ -36,7 +38,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
     if (busy) return;
     setPanel("search"); setPlaces([]); setMessage("");
     if (value.trim().length < 4 || value.length > 180) {
-      setMessage("Enter a place, street and city, or PIN code (4–180 characters)."); return;
+      setMessage(t("enterPlacePin")); return;
     }
     const request = new AbortController();
     setController(request); setBusy(true);
@@ -48,10 +50,10 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
       const data = await res.json();
       if (request.signal.aborted) return;
       setPlaces(res.ok ? data.places : []);
-      setMessage(res.ok ? (data.places.length ? "Choose the matching address. Move its pin if needed." :
-        "No matches. Try adding a city or PIN code, or choose on the map.") : data.error);
+      setMessage(res.ok ? (data.places.length ? t("chooseMatchingAddress") :
+        t("noAddressMatches")) : data.error);
     } catch {
-      if (!request.signal.aborted) setMessage("Address search is unavailable. You can still use the map.");
+      if (!request.signal.aborted) setMessage(t("addressUnavailable"));
     } finally {
       if (!request.signal.aborted) setBusy(false);
     }
@@ -70,21 +72,21 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
   return (
     <div role="group" aria-label={`${name} selection`} className="space-y-1">
       <input required value={value} aria-label={name} maxLength={240}
-        placeholder={`${name}: street, city or PIN code`} className="w-full px-3 py-2 cos-input text-xs"
+        placeholder={`${name}: ${t("addressPlaceholder")}`} className="w-full px-3 py-2 cos-input text-xs"
         onChange={(event) => {
           controller?.abort(); setBusy(false); setPanel(null); setPlaces([]); setMessage("");
           onChange(event.target.value);
         }} />
       <div className="flex flex-wrap gap-x-2 gap-y-1 text-[11px]">
         <button type="button" className="text-blue-600 dark:text-blue-300 underline" onClick={lookup} disabled={busy}>
-          <Search className="inline h-3 w-3 mr-0.5" />{busy ? "Finding…" : "Find address"}
+          <Search className="inline h-3 w-3 mr-0.5" />{busy ? t("findingAddress") : t("findAddress")}
         </button>
         <button type="button" className="text-blue-600 dark:text-blue-300 underline" onClick={() => showMap()}>
-          <MapPin className="inline h-3 w-3 mr-0.5" />Choose on map
+          <MapPin className="inline h-3 w-3 mr-0.5" />{t("chooseOnMap")}
         </button>
-        {point && <span className="text-emerald-700 dark:text-emerald-300">Pin confirmed</span>}
+        {point && <span className="text-emerald-700 dark:text-emerald-300">{t("pinConfirmed")}</span>}
       </div>
-      <p className="text-[10px] text-slate-500">Find address sends your search to Photon. For a private home, you can search a nearby landmark and move the pin.</p>
+      <p className="text-[10px] text-slate-500">{t("photonNotice")}</p>
       {panel === "search" && <div className="p-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs">
         <p role="status">{message}</p>
         <ul className="divide-y divide-slate-200 dark:divide-slate-700">
@@ -92,18 +94,18 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
             <button type="button" className="text-left underline" onClick={() => {
               if (place.areaOnly) showMap(place);
               else { onChange(place.label, { lat: place.lat, lng: place.lng }); setPanel(null); }
-            }}>{place.label}{place.areaOnly && " (area, place a pin)"}</button>
-            {!place.areaOnly && <button type="button" className="shrink-0 underline" onClick={() => showMap(place)}>Adjust pin</button>}
+            }}>{place.label}{place.areaOnly && ` ${t("areaPlacePin")}`}</button>
+            {!place.areaOnly && <button type="button" className="shrink-0 underline" onClick={() => showMap(place)}>{t("adjustPin")}</button>}
           </li>)}
         </ul>
         <button type="button" className="underline" onClick={() => {
           controller?.abort(); setBusy(false); setPanel(null);
-        }}>Close</button>
+        }}>{t("close")}</button>
       </div>}
       {panel === "map" && <div className="p-2 space-y-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs">
-        <p>Move the pin to the entrance or safe meeting point, then confirm it.</p>
+        <p>{t("movePinInstruction")}</p>
         <div className="relative w-full max-w-[480px] h-48 overflow-hidden rounded-md bg-slate-200 dark:bg-slate-800">
-          <button type="button" aria-label={`Select ${name.toLowerCase()} pin; arrow keys to move`}
+          <button type="button" aria-label={t("selectPinKeyboard")}
             className="absolute inset-0 w-full cursor-crosshair"
             onKeyDown={e => {
               const directions: Record<string, [number, number]> = { ArrowUp: [0,-45], ArrowDown: [0,45], ArrowLeft: [-45,0], ArrowRight: [45,0] };
@@ -130,7 +132,7 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
           <a className="absolute bottom-0 right-0 bg-white text-slate-800 px-1 text-[10px] underline"
             href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
-        {tileError && <p role="status">Some map tiles could not load. Try zooming or use address search.</p>}
+        {tileError && <p role="status">{t("mapTilesFailed")}</p>}
         <div className="flex gap-2 flex-wrap">
           {([["↑", "North", 0, -80], ["↓", "South", 0, 80], ["←", "West", -80, 0], ["→", "East", 80, 0]] as const)
             .map(([icon, label, x, y]) => <button key={label} aria-label={`Move ${label.toLowerCase()}`} type="button"

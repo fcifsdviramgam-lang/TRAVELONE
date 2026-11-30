@@ -6,7 +6,9 @@ import {
   validateUploadFile,
   saveUploadedFile,
   extractDocumentText,
+  getMaxUploadBytes,
 } from "@/lib/storage";
+import { parseMultipartFormData } from "@/lib/http";
 import { logAudit } from "@/lib/audit";
 
 export async function POST(
@@ -31,7 +33,9 @@ export async function POST(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const formData = await req.formData();
+  const multipart = await parseMultipartFormData(req, getMaxUploadBytes() + 256 * 1024);
+  if (multipart.error) return multipart.error;
+  const formData = multipart.data;
   const file = formData.get("file");
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Please attach a replacement file" }, { status: 400 });

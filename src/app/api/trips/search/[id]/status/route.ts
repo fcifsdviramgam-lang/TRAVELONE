@@ -22,6 +22,7 @@ export async function GET(
   const options = Array.isArray(reqRecord.optionsJson) ? reqRecord.optionsJson : [];
   const providers = await getMergedProviderCatalog();
   const liveProviders = providers.filter((p) => p.runtimeStatus === "live").map((p) => p.displayName);
+  const configuredProviders = providers.filter((p) => p.runtimeStatus === "configured").map((p) => p.displayName);
   const unconfiguredProviders = providers
     .filter((p) => p.runtimeStatus === "unconfigured")
     .map((p) => p.displayName);
@@ -53,8 +54,8 @@ export async function GET(
         status: liveProviders.length > 0 ? "completed" : "partial",
         detail:
           liveProviders.length > 0
-            ? `Queried live: ${liveProviders.join(", ")}. Unconfigured (requires credentials): ${unconfiguredProviders.length} provider(s).`
-            : `No commercial external provider keys configured; showing verified partner DB and transparent estimates.`,
+            ? `Live checks returned for: ${liveProviders.join(", ")}. Configured but not live-verified: ${configuredProviders.join(", ") || "none"}. Unconfigured: ${unconfiguredProviders.length} provider(s).`
+            : `No provider was live-verified by this search. ${configuredProviders.length} provider(s) have credentials configured, which does not prove a working live connection. Showing partner inventory and clearly labelled estimates.`,
       },
       {
         stage: "route_and_price_comparison",

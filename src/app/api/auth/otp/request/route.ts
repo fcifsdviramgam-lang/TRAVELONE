@@ -28,6 +28,25 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
 
   const normalizedPhone = parsed.data.phone;
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Mobile sign-in is unavailable until an SMS delivery provider is integrated." },
+      { status: 503 }
+    );
+  }
+
+  const phoneRl = await checkRateLimit(
+    `otp-req-phone:${sha256Hex(normalizedPhone)}`,
+    3,
+    10 * 60 * 1000
+  );
+  if (!phoneRl.allowed) {
+    return NextResponse.json(
+      { error: `Too many OTP requests for this number. Please wait ${phoneRl.retryAfterSec}s.` },
+      { status: 429 }
+    );
+  }
+
   const otp = String(crypto.randomInt(100000, 999999));
   const otpHash = sha256Hex(`${normalizedPhone}:${otp}`);
   const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
@@ -64,8 +83,6 @@ export async function POST(req: Request) {
     ok: true,
     normalizedPhone,
     message: "6-digit OTP issued (valid for 10 minutes).",
-    ...(sms.mode === "dev-preview" && process.env.NODE_ENV !== "production"
-      ? { devOtpPreview: otp }
-      : {}),
+    ...(sms.mode === "dev-preview" ? { devOtpPreview: otp } : {}),
   });
 }

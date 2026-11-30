@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -20,6 +20,7 @@ import {
   Sun,
 } from "lucide-react";
 import { useUiFeedback } from "@/components/UiFeedback";
+import { LanguageProvider, useLanguage } from "@/components/LanguageContext";
 import JourneyMap from "@/components/JourneyMap";
 import FluidCloudPill from "@/components/FluidCloudPill";
 import PlannerPlaceInput from "@/components/PlannerPlaceInput";
@@ -28,6 +29,7 @@ import PlannerTripBrief from "@/components/PlannerTripBrief";
 import type { TripBrief } from "@/lib/routing/trip-brief";
 import { backupFor, connectionsFor } from "@/lib/routing/connection-review";
 import JourneyAvailability from "@/components/JourneyAvailability";
+import { DuffelFlightOffers, type DuffelFlightSearch } from "@/components/DuffelFlightOffers";
 import { doorPointSchema, doorSelectionIssue, pinLabel, type DoorPoint } from "@/lib/routing/door-location";
 import {
   TRANSPORT_MODES,
@@ -68,8 +70,8 @@ function formatMins(totalMin: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-function formatTimeIST(iso: string): string {
-  return new Intl.DateTimeFormat("en-IN", {
+function formatTimeIST(iso: string, locale = "en-IN"): string {
+  return new Intl.DateTimeFormat(locale, {
     timeZone: "Asia/Kolkata",
     hour: "2-digit",
     minute: "2-digit",
@@ -79,6 +81,7 @@ function formatTimeIST(iso: string): string {
 
 function PlannerInner() {
   const searchParams = useSearchParams();
+  const { lang, setLang, t } = useLanguage();
 
   const [currency, setCurrency] = useState<CurrencyCode>("INR");
   const [tripType, setTripType] = useState<"one_way" | "round_trip" | "multi_city">(
@@ -97,6 +100,7 @@ function PlannerInner() {
     searchParams.get("returnDate") || new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10)
   );
   const [departureTime, setDepartureTime] = useState(searchParams.get("departureTime") || "07:00");
+  const [requiredArrivalTime, setRequiredArrivalTime] = useState(searchParams.get("requiredArrivalTime") || "");
   const [extraStops, setExtraStops] = useState<ExtraStop[]>([]);
   const [roughSearch, setRoughSearch] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -132,6 +136,8 @@ function PlannerInner() {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [duffelFlightSearch, setDuffelFlightSearch] = useState<DuffelFlightSearch | null>(null);
+  const flightSearchSequence = useRef(0);
 
   // User Saved Addresses & Saved Passengers (auto-loaded when signed in)
   const replaceBookingCode = searchParams.get("replaceBooking") || "";
@@ -180,6 +186,10 @@ function PlannerInner() {
       if (draft.destination !== destination) { setDestination(draft.destination); setDestinationPoint(null); }
     }
     if (draft.budgetInr !== undefined) setBudgetInr(String(draft.budgetInr));
+    if (draft.travelDate) setTravelDate(draft.travelDate);
+    if (draft.requiredArrivalTime) setRequiredArrivalTime(draft.requiredArrivalTime);
+    if (draft.adults !== undefined) setAdults(draft.adults);
+    if (draft.luggage) setLuggage(draft.luggage);
     if (draft.maxWalkKm !== undefined) setMaxWalkKm(String(draft.maxWalkKm));
     if (draft.maxTransfers !== undefined) setMaxTransfers(String(draft.maxTransfers));
     if (draft.accessibleOnly) setAccessibleOnly(true);
@@ -192,17 +202,18 @@ function PlannerInner() {
 
   const runSearch = async () => {
     if (loading) return;
+    const requestId = ++flightSearchSequence.current;
     const precise = !roughSearch;
     const firstIssue = precise ? doorSelectionIssue(originPoint, destinationPoint) : null;
-    if (firstIssue) { setSearchError(firstIssue); return; }
+    if (firstIssue) { setSearchError(firstIssue.startsWith("Select both") ? t("chooseBothDoors") : t("chooseDifferentDoors")); return; }
     if (tripType === "multi_city") {
-      if (!extraStops.length) { setSearchError("Add another city leg, or choose One-Way."); return; }
+      if (!extraStops.length) { setSearchError(t("addLegOrOneWay")); return; }
       for (const [index, stop] of extraStops.entries()) {
         const issue = precise ? doorSelectionIssue(stop.originPoint, stop.destinationPoint) : null;
         if (issue) { setSearchError(`Leg ${index + 2}: ${issue}`); return; }
       }
     }
-    if (!origin.trim() || !destination.trim()) { setSearchError("Enter a pickup and drop-off location."); return; }
+    if (!origin.trim() || !destination.trim()) { setSearchError(t("enterPickupDropoff")); return; }
     setSearchError("");
     setResultCoverage(null);
     setLoading(true);
@@ -210,6 +221,7 @@ function PlannerInner() {
     setReviewJourney(null);
     setRecommendationToken(null); setReturnRecommendationToken(null);
     setJourneys([]); setReturnJourneys([]); setMultiCityLegs([]); setCompareIds([]);
+    setDuffelFlightSearch(null);
     setWeather(null); setDisclaimer(""); setRelaxedNotice(null);
     try {
       const res = await fetch("/api/journeys/search", {
@@ -226,6 +238,7 @@ function PlannerInner() {
           tripType,
           travelDate,
           departureTime,
+          requiredArrivalTime: requiredArrivalTime || undefined,
           returnDate: tripType === "round_trip" ? returnDate : undefined,
           extraStops: tripType === "multi_city" ? extraStops : undefined,
           adults,
@@ -254,12 +267,33 @@ function PlannerInner() {
         setRelaxedNotice(data.filtersRelaxed ? data.relaxedNotice : null);
         setActiveLegView("outbound");
         setSelectedId(data.journeys?.[0]?.id || null);
+        const flightEligible = tripType === "one_way" && !avoidFlights && (!filterMode || filterMode === "flight");
+        if (flightEligible) {
+          setDuffelFlightSearch({ status: "checking", offers: [] });
+          void fetch("/api/journeys/duffel-offers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              origin: origin.trim(), destination: destination.trim(), travelDate,
+              adults: adults + seniors, seniors, children, budgetInr: budgetInr ? Number(budgetInr) : undefined,
+              requiredArrivalTime: requiredArrivalTime || undefined, accessibleOnly, luggage, tripType,
+              maxTransfers: maxTransfers !== "" ? Number(maxTransfers) : undefined,
+            }),
+          }).then(async response => {
+            const result = await response.json();
+            if (requestId === flightSearchSequence.current) setDuffelFlightSearch({ ...result, offers: result.offers || [] });
+          }).catch(() => {
+            if (requestId === flightSearchSequence.current) setDuffelFlightSearch({ status: "unavailable", offers: [] });
+          });
+        } else {
+          setDuffelFlightSearch({ status: "skipped", offers: [] });
+        }
       } else {
         const data = await res.json();
         setSearchError(data.error || "Could not search for journeys.");
       }
     } catch {
-      setSearchError("Could not search for journeys. Please try again.");
+      setSearchError(t("searchFailed"));
     } finally {
       setLoading(false);
     }
@@ -267,14 +301,14 @@ function PlannerInner() {
 
   const detectGps = () => {
     if (!navigator.geolocation) {
-      notify("Geolocation is not supported in this browser.", "error");
+      notify(t("geolocationUnsupported"), "error");
       return;
     }
     navigator.geolocation.getCurrentPosition((pos) => {
       const point = doorPointSchema.safeParse({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-      if (!point.success) return notify("The planner currently supports points in India.", "error");
+      if (!point.success) return notify(t("IndiaOnly"), "error");
       setOrigin(pinLabel(point.data)); setOriginPoint(point.data);
-    }, () => notify("Location access is unavailable. You can choose a pickup pin on the map.", "error"));
+    }, () => notify(t("locationUnavailable"), "error"));
   };
 
   const toggleCompare = (id: string) => {
@@ -311,6 +345,10 @@ function PlannerInner() {
           <FluidCloudPill authenticated={isAuthenticated} />
         </div>
         <div className="flex items-center gap-3 text-xs font-medium">
+          <select aria-label={t("language")} value={lang} onChange={e => setLang(e.target.value as "en" | "hi" | "gu")}
+            className="px-2 py-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-xs font-semibold border-0">
+            <option value="en">English</option><option value="hi">हिंदी</option><option value="gu">ગુજરાતી</option>
+          </select>
           <select
             value={currency}
             onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
@@ -330,13 +368,13 @@ function PlannerInner() {
           >
             {dark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
-          <Link href="/dashboard" className="hover:text-blue-600">Dashboard</Link>
-          <Link href="/live" className="hover:text-blue-600">Live</Link>
-          <Link href="/ai" className="hover:text-blue-600">TravelOne AI</Link>
+          <Link href="/dashboard" className="hidden xl:inline hover:text-blue-600">Dashboard</Link>
+          <Link href="/live" className="hidden xl:inline hover:text-blue-600">Live</Link>
+          <Link href="/ai" className="hidden xl:inline hover:text-blue-600">TravelOne AI</Link>
           {compareIds.length >= 2 && (
             <button
               onClick={() => setShowCompare(true)}
-              className="cos-btn-primary px-3.5 py-1.5 text-xs"
+              className="hidden sm:inline-flex cos-btn-primary px-3.5 py-1.5 text-xs"
             >
               <Scale className="w-3.5 h-3.5" /> Compare ({compareIds.length}/4)
             </button>
@@ -366,22 +404,22 @@ function PlannerInner() {
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="space-y-1">
-              <h1 className="text-xl sm:text-2xl font-extrabold">Plan from door to door</h1>
-              <p className="text-xs text-slate-600 dark:text-slate-300">Choose the exact pickup and drop-off. Compare a direct ride or a journey with connecting legs.</p>
+              <h1 className="text-xl sm:text-2xl font-extrabold">{t("planFromDoor")}</h1>
+              <p className="text-xs text-slate-600 dark:text-slate-300">{t("plannerDescription")}</p>
             </div>
-            <Link className="text-xs font-semibold underline" href="/saved-journeys">Saved journeys</Link>
+            <Link className="text-xs font-semibold underline" href="/saved-journeys">{t("savedJourneys")}</Link>
           </div>
           <fieldset disabled={loading} className="m-0 min-w-0 space-y-3.5 border-0 p-0 disabled:opacity-80">
           <label className="flex w-fit items-center gap-2 text-xs">
             <input type="checkbox" checked={roughSearch} onChange={e => { setRoughSearch(e.target.checked); setSearchError(""); }} />
-            Explore by city only (estimated pickup and drop-off)
+            {t("cityOnly")}
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="cos-segment text-xs font-semibold">
               {[
-                { id: "one_way", label: "One-Way" },
-                { id: "round_trip", label: "Round-Trip" },
-                { id: "multi_city", label: "Multi-City" },
+                { id: "one_way", label: t("oneWay") },
+                { id: "round_trip", label: t("roundTrip") },
+                { id: "multi_city", label: t("multiCity") },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -417,25 +455,26 @@ function PlannerInner() {
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
             <div className="md:col-span-3">
-              <p className="text-[11px] font-medium text-slate-500 mb-1">1. Pickup door</p>
-              <PlannerPlaceInput value={origin} name="Pickup door" point={originPoint}
+              <p className="text-[11px] font-medium text-slate-500 mb-1">1. {t("pickupDoor")}</p>
+              <PlannerPlaceInput value={origin} name={t("pickupDoor")} point={originPoint}
                 onChange={(label, point) => { setOrigin(label); setOriginPoint(point ?? null); }} />
               <button type="button" onClick={detectGps} className="text-[11px] text-blue-600 dark:text-blue-300 underline">
-                <LocateFixed className="w-3 h-3 inline mr-1" />Use my location
+                <LocateFixed className="w-3 h-3 inline mr-1" />{t("useMyLocation")}
               </button>
             </div>
             <div className="md:col-span-3">
-              <p className="text-[11px] font-medium text-slate-500 mb-1">2. Drop-off door</p>
-              <PlannerPlaceInput value={destination} name="Drop-off door" point={destinationPoint}
+              <p className="text-[11px] font-medium text-slate-500 mb-1">2. {t("dropoffDoor")}</p>
+              <PlannerPlaceInput value={destination} name={t("dropoffDoor")} point={destinationPoint}
                 onChange={(label, point) => { setDestination(label); setDestinationPoint(point ?? null); }} />
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                {tripType === "round_trip" ? "Depart / Return" : "Date & Time"}
+                {tripType === "round_trip" ? t("departReturn") : t("dateTime")}
               </label>
               <div className="flex gap-1">
                 <input
                   type="date"
+                  aria-label={t("travelDate")}
                   value={travelDate}
                   onChange={(e) => setTravelDate(e.target.value)}
                   className="w-1/2 px-2 py-2 cos-input text-xs"
@@ -443,6 +482,7 @@ function PlannerInner() {
                 {tripType === "round_trip" ? (
                   <input
                     type="date"
+                    aria-label={t("returnDate")}
                     value={returnDate}
                     onChange={(e) => setReturnDate(e.target.value)}
                     className="w-1/2 px-2 py-2 cos-input text-xs"
@@ -450,6 +490,7 @@ function PlannerInner() {
                 ) : (
                   <input
                     type="time"
+                    aria-label={t("departureTime")}
                     value={departureTime}
                     onChange={(e) => setDepartureTime(e.target.value)}
                     className="w-1/2 px-2 py-2 cos-input text-xs"
@@ -458,14 +499,14 @@ function PlannerInner() {
               </div>
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Mode / Max Xfer</label>
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">{t("modeMaxTransfers")}</label>
               <div className="flex gap-1">
                 <select
                   value={filterMode}
                   onChange={(e) => setFilterMode(e.target.value)}
                   className="w-1/2 px-2 py-2 cos-input text-xs"
                 >
-                  <option value="">All Modes</option>
+                  <option value="">{t("allModes")}</option>
                   {Object.values(TRANSPORT_MODES).map((m) => (
                     <option key={m.mode} value={m.mode}>
                       {m.shortLabel}
@@ -477,7 +518,7 @@ function PlannerInner() {
                   onChange={(e) => setMaxTransfers(e.target.value)}
                   className="w-1/2 px-2 py-2 cos-input text-xs"
                 >
-                  <option value="">Any Xfer</option>
+                  <option value="">{t("anyTransfers")}</option>
                   <option value="0">0 Xfer</option>
                   <option value="1">Max 1</option>
                   {[2, 3, 4, 5, 6].map(count => <option key={count} value={count}>Max {count}</option>)}
@@ -490,7 +531,7 @@ function PlannerInner() {
                 disabled={loading}
                 className="cos-btn-primary w-full py-2.5 px-4 text-xs"
               >
-                <Search className="w-3.5 h-3.5" /> {loading ? "Finding routes…" : roughSearch ? "Explore area routes" : "Find door-to-door routes"}
+                <Search className="w-3.5 h-3.5" /> {loading ? t("findingRoutes") : roughSearch ? t("exploreAreaRoutes") : t("findDoorRoutes")}
               </button>
             </div>
           </div>
@@ -564,7 +605,7 @@ function PlannerInner() {
           )}
 
           <details className="pt-1 border-t border-slate-200 dark:border-slate-800">
-            <summary className="cursor-pointer py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">Advanced filters and passenger details</summary>
+            <summary className="cursor-pointer py-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{t("advancedFilters")}</summary>
           <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -572,7 +613,7 @@ function PlannerInner() {
                 checked={avoidFlights}
                 onChange={(e) => setAvoidFlights(e.target.checked)}
               />
-              <span>Avoid Flights</span>
+              <span>{t("avoidFlights")}</span>
             </label>
             <label className="inline-flex items-center gap-1.5 cursor-pointer">
               <input
@@ -580,10 +621,10 @@ function PlannerInner() {
                 checked={accessibleOnly}
                 onChange={(e) => setAccessibleOnly(e.target.checked)}
               />
-              <span>Accessible / Wheelchair Only</span>
+              <span>{t("accessibleOnly")}</span>
             </label>
             <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="plan-budget">Budget Cap (₹):</label>
+              <label htmlFor="plan-budget">{t("budgetCap")}:</label>
               <input
                 type="number"
                 id="plan-budget" min={0} step="0.01"
@@ -594,13 +635,30 @@ function PlannerInner() {
               />
             </div>
             <div className="inline-flex items-center gap-1.5">
-              <label htmlFor="plan-walk">Max walking (km):</label>
+              <label htmlFor="plan-walk">{t("maxWalking")}:</label>
               <input id="plan-walk" type="number" min={0} max={10} step="any" value={maxWalkKm}
                 onChange={e => setMaxWalkKm(e.target.value)} placeholder="Any"
                 className="w-20 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs" />
             </div>
             <div className="inline-flex items-center gap-1.5">
-              <span>Adults:</span>
+              <label htmlFor="plan-arrival-by">{t("arriveBy")}:</label>
+              <input id="plan-arrival-by" type="time" value={requiredArrivalTime}
+                onChange={e => setRequiredArrivalTime(e.target.value)}
+                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs" />
+              {requiredArrivalTime && <button type="button" className="underline" onClick={() => setRequiredArrivalTime("")}>Clear</button>}
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <label htmlFor="plan-luggage">{t("luggage")}:</label>
+              <select id="plan-luggage" value={luggage} onChange={e => setLuggage(e.target.value as "light" | "medium" | "heavy")}
+                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs">
+                <option value="light">{t("lightLuggage")}</option>
+                <option value="medium">{t("mediumLuggage")}</option>
+                <option value="heavy">{t("heavyLuggage")}</option>
+              </select>
+            </div>
+            {requiredArrivalTime && <p className="basis-full text-[11px] text-slate-600 dark:text-slate-300">{t("etaDeadlineHelp")}</p>}
+            <div className="inline-flex items-center gap-1.5">
+              <span>{t("adults")}:</span>
               <input
                 type="number"
                 min={0}
@@ -608,7 +666,7 @@ function PlannerInner() {
                 onChange={(e) => setAdults(Number(e.target.value))}
                 className="w-12 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
               />
-              <span>Children:</span>
+              <span>{t("children")}:</span>
               <input
                 type="number"
                 min={0}
@@ -616,7 +674,7 @@ function PlannerInner() {
                 onChange={(e) => setChildren(Number(e.target.value))}
                 className="w-12 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
               />
-              <span>Seniors:</span>
+              <span>{t("seniors")}:</span>
               <input
                 type="number"
                 min={0}
@@ -713,8 +771,9 @@ function PlannerInner() {
               journey={reviewJourney} currency={currency} backup={backup} onReviewBackup={(option) => {
                 setSelectedId(option.id); setReviewJourney(option);
               }} onClose={() => setReviewJourney(null)} />}
-            {activeLegView === "return" && activeList.length === 0 && !loading &&
-              <p className="cos-card p-4 text-sm">No return options matched your filters. Adjust them and search again.</p>}
+            <DuffelFlightOffers result={duffelFlightSearch} />
+            {activeList.length === 0 && !loading && resultCoverage &&
+              <p className="cos-card p-4 text-sm">{activeLegView === "return" ? t("noReturnOptions") : t("noOutboundOptions")}</p>}
             {activeRecommendation && activeList.length > 1 && (
               <PlannerRecommendation key={`${activeLegView}:${activeRecommendation}`} token={activeRecommendation}
                 options={activeList} currency={currency} relaxed={activeLegView === "outbound" && !!relaxedNotice}
@@ -764,8 +823,9 @@ function PlannerInner() {
                       <p className="text-xl font-extrabold">{formatMoney(j.totalFareInr, currency)}</p>
                       <p className="text-[11px] text-slate-500">{j.priceVerificationStatus === "partner_verified" ? "Listed total" : "Estimated total"}</p>
                       <p className="text-[11px] text-slate-500">
-                        {formatTimeIST(j.departureAt)} → {formatTimeIST(j.arrivalAt)}
+                        {formatTimeIST(j.departureAt, lang === "hi" ? "hi-IN" : lang === "gu" ? "gu-IN" : "en-IN")} → {formatTimeIST(j.arrivalAt, lang === "hi" ? "hi-IN" : lang === "gu" ? "gu-IN" : "en-IN")}
                       </p>
+                      <p className="text-[10px] text-slate-500">{t("estimatedTimes")}</p>
                     </div>
                   </div>
 
@@ -804,7 +864,7 @@ function PlannerInner() {
                       <Leaf className="w-3.5 h-3.5" /> {j.totalCarbonKg} kg CO₂
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" /> {j.reliabilityScore}%
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" /> {t("transferVerify")}
                     </span>
                   </div>
 
@@ -856,7 +916,7 @@ function PlannerInner() {
                     {leg.recommendationToken && leg.options.length > 1 && <PlannerRecommendation
                       key={leg.recommendationToken} token={leg.recommendationToken} options={leg.options}
                       currency={currency} onReview={setReviewJourney} />}
-                    {leg.options.length === 0 && <p className="text-xs">No options for this leg match your filters.</p>}
+                    {leg.options.length === 0 && <p className="text-xs">{t("noLegOptions")}</p>}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                       {leg.options.map((opt, index) => (
                         <div
@@ -922,8 +982,8 @@ function PlannerInner() {
                           {s.fromName} → {s.toName}
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          {s.providerName} • {formatTimeIST(s.scheduledDepartAt)} –{" "}
-                          {formatTimeIST(s.scheduledArriveAt)} ({formatMins(s.durationMin)})
+                          {s.providerName} • {formatTimeIST(s.scheduledDepartAt, lang === "hi" ? "hi-IN" : lang === "gu" ? "gu-IN" : "en-IN")} –{" "}
+                          {formatTimeIST(s.scheduledArriveAt, lang === "hi" ? "hi-IN" : lang === "gu" ? "gu-IN" : "en-IN")} ({formatMins(s.durationMin)})
                         </p>
                         <p className="text-[11px] text-slate-500">Use Check availability for booking options.</p>
                       </div>
@@ -1005,8 +1065,10 @@ function PlannerInner() {
 
 export default function PlanPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950" />}>
-      <PlannerInner />
-    </Suspense>
+    <LanguageProvider>
+      <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950" />}>
+        <PlannerInner />
+      </Suspense>
+    </LanguageProvider>
   );
 }

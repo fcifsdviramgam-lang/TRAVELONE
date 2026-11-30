@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import crypto from "crypto";
 import { verifyStripeWebhookSignature } from "@/lib/payments/gateway";
 
@@ -11,7 +11,12 @@ const mockPrisma = {
   },
   booking: {
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
     update: vi.fn(),
+  },
+  aiBookingProposal: {
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
   cancellationRecord: {
     updateMany: vi.fn(),
@@ -56,6 +61,9 @@ vi.mock("@/lib/auth", () => ({
   hasPermission: () => true,
   getAuthSecretRaw: () => "test-auth-secret-at-least-32-characters-long",
 }));
+vi.mock("@/lib/module-guard", () => ({ assertModuleEnabled: vi.fn().mockResolvedValue(null) }));
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
   beforeEach(() => {
@@ -84,6 +92,73 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
       expect(response.status).toBe(503);
       expect((await response.json()).error).toMatch(/No payment was taken/);
       expect(mockPrisma.paymentOrder.findUnique).not.toHaveBeenCalled();
+    } finally {
+      if (originalNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  it("blocks the legacy sandbox booking route in production before any simulated capture", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const originalNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      const { getCurrentUser } = await import("@/lib/auth");
+      vi.mocked(getCurrentUser).mockResolvedValue({
+        id: "user-1", email: "u@test.com", fullName: "Test User", role: "employee",
+        department: "Ops", preferredLang: "en", twoFactorEnabled: false,
+      });
+      const { POST } = await import("@/app/api/bookings/route");
+      const response = await POST(new Request("http://localhost/api/bookings", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      }));
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toMatch(/live payment and transport providers/i);
+      expect(mockPrisma.booking.findUnique).not.toHaveBeenCalled();
+    } finally {
+      if (originalNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  it("blocks AI proposal confirmation in production before proposal or payment mutation", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const originalNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      const { getCurrentUser } = await import("@/lib/auth");
+      vi.mocked(getCurrentUser).mockResolvedValue({
+        id: "user-1", email: "u@test.com", fullName: "Test User", role: "employee",
+        department: "Ops", preferredLang: "en", twoFactorEnabled: false,
+      });
+      const { POST } = await import("@/app/api/ai/trip-agent/confirm-book/route");
+      const response = await POST(new Request("http://localhost/api/ai/trip-agent/confirm-book", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      }));
+      expect(response.status).toBe(503);
+      expect(mockPrisma.aiBookingProposal.findUnique).not.toHaveBeenCalled();
+    } finally {
+      if (originalNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  it("blocks the older booking confirmation endpoint in production before itinerary creation", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const originalNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    try {
+      const { getCurrentUser } = await import("@/lib/auth");
+      vi.mocked(getCurrentUser).mockResolvedValue({
+        id: "user-1", email: "u@test.com", fullName: "Test User", role: "employee",
+        department: "Ops", preferredLang: "en", twoFactorEnabled: false,
+      });
+      const { POST } = await import("@/app/api/bookings/confirm/route");
+      const response = await POST(new Request("http://localhost/api/bookings/confirm", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+      }));
+      expect(response.status).toBe(503);
+      expect(mockPrisma.booking.findFirst).not.toHaveBeenCalled();
     } finally {
       if (originalNodeEnv === undefined) delete env.NODE_ENV;
       else env.NODE_ENV = originalNodeEnv;
@@ -230,7 +305,7 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     expect((await res2.json()).duplicateIgnored).toBe(true);
   });
 
-  it("verifies live Razorpay checkout signature in POST /api/payments/verify (Critical #1)", async () => {
+  it("verifies the Razorpay signature and captured order amount in POST /api/payments/verify", async () => {
     const { getCurrentUser } = await import("@/lib/auth");
     vi.mocked(getCurrentUser).mockResolvedValue({
       id: "user-1",
@@ -243,6 +318,7 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     });
 
     process.env.RAZORPAY_KEY_SECRET = "rzp_live_secret_xyz";
+    process.env.RAZORPAY_KEY_ID = "rzp_test_key_xyz";
     const orderId = "order_RZP_999";
     const paymentId = "pay_RZP_888";
     const validSig = crypto
@@ -257,8 +333,18 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
       tripRequestId: "tr-1",
       gateway: "razorpay",
       gatewayOrderId: orderId,
+      amountInr: 1250,
       status: "created",
     });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        status: "captured",
+        order_id: orderId,
+        amount: 125000,
+        currency: "INR",
+      }),
+    }));
 
     const { POST } = await import("@/app/api/payments/verify/route");
     const req = new Request("http://localhost/api/payments/verify", {

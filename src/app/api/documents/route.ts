@@ -7,7 +7,9 @@ import {
   validateUploadFile,
   saveUploadedFile,
   extractDocumentText,
+  getMaxUploadBytes,
 } from "@/lib/storage";
+import { parseMultipartFormData } from "@/lib/http";
 import { isSupportedImageMime, runVisionOcr } from "@/lib/ocr";
 import { getAppSettings } from "@/lib/settings";
 import { logAudit } from "@/lib/audit";
@@ -96,7 +98,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    const formData = await req.formData();
+    const multipart = await parseMultipartFormData(req, getMaxUploadBytes() + 256 * 1024);
+    if (multipart.error) return multipart.error;
+    const formData = multipart.data;
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "Please attach a file" }, { status: 400 });
@@ -221,6 +225,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ document: doc }, { status: 201 });
   } catch (err) {
     console.error("Upload document error:", err);
+    if (err instanceof Error && err.message.startsWith("Durable document storage is not configured")) {
+      return NextResponse.json(
+        { error: "Document uploads are unavailable until durable storage is configured. Your file was not saved." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: "Failed to upload document" }, { status: 500 });
   }
 }

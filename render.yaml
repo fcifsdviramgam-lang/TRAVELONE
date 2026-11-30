@@ -26,6 +26,10 @@ services:
         value: gemini
       - key: GEMINI_API_KEY
         sync: false
+      - key: DUFFEL_TEST_TOKEN
+        sync: false
+      - key: DUFFEL_API_KEY
+        sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
@@ -33,6 +37,8 @@ services:
       - key: RESEND_API_KEY
         sync: false
       - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
         sync: false
       - key: S3_BUCKET
         sync: false

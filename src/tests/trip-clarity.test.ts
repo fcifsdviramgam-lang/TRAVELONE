@@ -31,7 +31,19 @@ describe("editable brief and strict planner search", () => {
   it("does not assume a budget in another currency or invert wheelchair preference", () => {
     expect(parseTripBrief("under 50 USD; no wheelchair")).toEqual({});
     expect(parseTripBrief("under 2,300.50 INR, direct only")).toEqual({ budgetInr: 2300.5, maxTransfers: 0 });
-    expect(parseTripBrief("tomorrow, at most 2 transfers")).toEqual({ maxTransfers: 2 });
+    expect(parseTripBrief("tomorrow, at most 2 transfers", new Date(2099, 10, 30))).toEqual({
+      travelDate: "2099-12-01", maxTransfers: 2,
+    });
+  });
+
+  it("previews the deadline, date, passengers and route extracted from a natural-language brief", () => {
+    expect(parseTripBrief(
+      "Pick me up from my home in Mehsana and get me to Mumbai Airport by 5 p.m. tomorrow. Two adults, one suitcase, budget ₹6,000.",
+      new Date(2099, 10, 30),
+    )).toMatchObject({
+      origin: "my home in Mehsana", destination: "Mumbai Airport", travelDate: "2099-12-01",
+      requiredArrivalTime: "17:00", adults: 2, luggage: "medium", budgetInr: 6000,
+    });
   });
 
   it("does not silently relax an impossible budget or exclusion for strict return and multi-city requests", async () => {
@@ -53,6 +65,13 @@ describe("editable brief and strict planner search", () => {
       expect(o.totalFareInr).toBeLessThanOrEqual(2500);
       expect(o.walkingDistanceKm).toBeLessThanOrEqual(0.5);
     }
+  });
+
+  it("honors a required arrival time and explains when no route meets it", async () => {
+    const result = await (await search({ strictFilters: true, requiredArrivalTime: "05:00" })).json();
+    expect(result.journeys).toEqual([]);
+    expect(result.filtersRelaxed).toBe(true);
+    expect(result.relaxedNotice).toMatch(/no filters were relaxed/i);
   });
 });
 

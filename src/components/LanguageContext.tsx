@@ -23,6 +23,10 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     if (saved && TRANSLATIONS[saved]) setLangState(saved);
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = lang === "hi" ? "hi-IN" : lang === "gu" ? "gu-IN" : "en-IN";
+  }, [lang]);
+
   const setLang = (next: Lang) => {
     setLangState(next);
     localStorage.setItem("t1_lang", next);

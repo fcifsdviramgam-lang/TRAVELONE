@@ -23,9 +23,9 @@ const POPULAR_ROUTES = [
 ];
 
 const PUBLIC_NAV_ITEMS = [
-  { href: "/autonomous", label: "AI Auto-Book" },
+  { href: "/autonomous", label: "Booking demo" },
   { href: "/plan", label: "Journey Planner" },
-  { href: "/live", label: "Live Trips" },
+  { href: "/live", label: "Trip management" },
   { href: "/ai", label: "TravelOne AI" },
   { href: "/partner", label: "Partners" },
   { href: "/support", label: "Support" },
@@ -152,13 +152,13 @@ export default function HomePage() {
               },
               {
                 icon: Bot,
-                step: "3. Book & Ask TravelOne AI",
-                desc: "Unified saga checkout with transparent fees, promo codes, GST receipts, and verified external links where needed.",
+                step: "3. Check each leg with its provider",
+                desc: "Review which legs have partner inventory, which are estimates, and where to continue on an operator’s booking page. TravelOne does not book or charge for planner routes yet.",
               },
               {
                 icon: ShieldAlert,
-                step: "4. Smart Connection Shield",
-                desc: "If a train or flight is delayed, TravelOne calculates missed-connection risk and recommends replacement connections.",
+                step: "4. Review your transfers",
+                desc: "See planned connection buffers and pickup changes. Confirm station, terminal, platform and timing details with each operator before travel.",
               },
             ].map((item) => {
               const Icon = item.icon;

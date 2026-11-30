@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { analyzeNaturalLanguageTripRequest } from "@/lib/ai/requirement-analyzer";
 import {
   runMultimodalSearchPipeline,
@@ -302,6 +302,39 @@ describe("TravelOne v18 Master AI Travel Agent — All 16 Required Test Scenario
     });
     expect(modeInfo.bookingMode).toBe("assisted");
     expect(modeInfo.travelOneBooksDirectly).toBe(false);
+  });
+
+  it("does not treat configured external provider keys as implemented booking adapters", async () => {
+    vi.stubEnv("DATABASE_URL", "");
+    vi.stubEnv("AMADEUS_CLIENT_ID", "configured");
+    vi.stubEnv("AMADEUS_CLIENT_SECRET", "configured");
+    vi.stubEnv("DUFFEL_TEST_TOKEN", "duffel_test_configured");
+    vi.stubEnv("IRCTC_PARTNER_API_KEY", "configured");
+    vi.stubEnv("REDBUS_API_KEY", "configured");
+    try {
+      const asSegment = (mode: string) => ({
+        mode,
+        dataSource: "demo_adapter",
+        fromName: "Ahmedabad",
+        toName: "Mumbai",
+      } as Parameters<typeof resolveSegmentBookingMode>[0]);
+
+      for (const mode of ["flight", "train", "private_bus"]) {
+        const result = resolveSegmentBookingMode(asSegment(mode));
+        expect(result.bookingMode).toBe("assisted");
+        expect(result.travelOneBooksDirectly).toBe(false);
+      }
+
+      const catalog = await getMergedProviderCatalog();
+      const amadeus = catalog.find((provider) => provider.providerKey === "amadeus");
+      const duffel = catalog.find((provider) => provider.providerKey === "duffel");
+      expect(amadeus?.runtimeStatus).toBe("configured");
+      expect(amadeus?.effectiveBookingMode).toBe("assisted");
+      expect(duffel?.runtimeStatus).toBe("sandbox");
+      expect(duffel?.supportsDirectBooking).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("16. Unauthorized booking attempt without valid signed quote or authorization is rejected", () => {

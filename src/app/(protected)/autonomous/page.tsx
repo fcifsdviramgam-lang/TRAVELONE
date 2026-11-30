@@ -524,10 +524,10 @@ export default function AutonomousBookingPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold flex items-center gap-2">
-            <Sparkles className="w-6 h-6 text-[#0066FF]" /> Autonomous AI Trip Booking Engine
+            <Sparkles className="w-6 h-6 text-[#0066FF]" /> AI Trip Proposal Sandbox
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Natural-language analysis → Live availability re-check → Explicit approval → Unified payment → Automated Saga booking
+            Request interpretation → planner estimates → review a proposal. Provider booking and payment are disabled in production.
           </p>
         </div>
         <span className="px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-slate-800 text-white text-xs font-bold tracking-wide">
@@ -541,8 +541,8 @@ export default function AutonomousBookingPage() {
           { id: "requirements", label: "1. Requirements" },
           { id: "options", label: "2. Compare & Customize" },
           { id: "confirm", label: "3. Verify & Approve" },
-          { id: "progress", label: "4. AI Booking Saga" },
-          { id: "tickets", label: "5. Master Tickets" },
+          { id: "progress", label: "4. Booking demo" },
+          { id: "tickets", label: "5. Demo itinerary" },
         ].map((s, idx) => {
           const stages = ["requirements", "options", "confirm", "progress", "tickets"];
           const active = stages.indexOf(stage) >= idx;

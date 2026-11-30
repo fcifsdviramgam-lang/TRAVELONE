@@ -5,11 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { createSessionForUser, setSessionCookie } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { parseJsonBody } from "@/lib/http";
 
 const registerSchema = z.object({
   fullName: z.string().min(2, "Name must be at least 2 characters").max(120),
   email: z.string().email("Invalid email address").toLowerCase(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
   department: z.string().max(80).optional(),
 });
 
@@ -23,14 +24,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const parsed = registerSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid input" },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonBody(req, registerSchema);
+    if (parsed.error) return parsed.error;
 
     const { fullName, email, password, department } = parsed.data;
     const existing = await prisma.user.findUnique({ where: { email } });

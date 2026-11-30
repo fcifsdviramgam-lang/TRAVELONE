@@ -76,7 +76,7 @@ export function AdminProviderMatrix() {
             Transportation Provider Capability Matrix
           </h2>
           <p className="text-xs text-slate-500">
-            Enable or disable providers and inspect live credentials, booking modes, and API capabilities.
+            Enable or disable providers. “Configured” means a secret is present; it does not confirm a live API or working booking flow.
           </p>
         </div>
         <button

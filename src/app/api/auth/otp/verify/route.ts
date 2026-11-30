@@ -30,13 +30,26 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
 
   const { phone, otp } = parsed.data;
+  const phoneRl = await checkRateLimit(
+    `otp-ver-phone:${sha256Hex(phone)}`,
+    5,
+    10 * 60 * 1000
+  );
+  if (!phoneRl.allowed) {
+    return NextResponse.json(
+      { error: `Too many OTP attempts for this number. Wait ${phoneRl.retryAfterSec}s.` },
+      { status: 429 }
+    );
+  }
+
   const expectedHash = sha256Hex(`${phone}:${otp}`);
+  const now = new Date();
 
   const user = await prisma.user.findFirst({
     where: {
       phone,
       otpCodeHash: expectedHash,
-      otpExpiry: { gt: new Date() },
+      otpExpiry: { gt: now },
       isActive: true,
     },
   });
@@ -45,10 +58,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid or expired OTP." }, { status: 401 });
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
+  const consumed = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      otpCodeHash: expectedHash,
+      otpExpiry: { gt: now },
+      isActive: true,
+    },
     data: { otpCodeHash: null, otpExpiry: null },
   });
+  if (consumed.count !== 1) {
+    return NextResponse.json({ error: "Invalid or expired OTP." }, { status: 401 });
+  }
 
   // High #4 Fix: Never bypass TOTP 2FA on Mobile OTP login
   if (user.twoFactorEnabled && user.twoFactorSecretEnc) {

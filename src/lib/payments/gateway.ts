@@ -110,7 +110,7 @@ export function verifyRazorpayCheckoutSignature(params: {
 
 export async function verifyStripePaymentIntentSucceeded(
   paymentIntentId: string
-): Promise<{ succeeded: boolean; amountInr?: number; error?: string }> {
+): Promise<{ succeeded: boolean; amountInr?: number; currency?: string; error?: string }> {
   const key = process.env.STRIPE_SECRET_KEY?.trim();
   if (!key) return { succeeded: false, error: "Stripe secret key not configured." };
   try {
@@ -123,10 +123,47 @@ export async function verifyStripePaymentIntentSucceeded(
     return {
       succeeded: pi.status === "succeeded",
       amountInr: typeof pi.amount_received === "number" ? pi.amount_received / 100 : undefined,
+      currency: typeof pi.currency === "string" ? pi.currency.toUpperCase() : undefined,
       error: pi.status === "succeeded" ? undefined : `Stripe status is "${pi.status}".`,
     };
   } catch {
     return { succeeded: false, error: "Could not verify PaymentIntent with Stripe." };
+  }
+}
+
+export async function verifyRazorpayPaymentCaptured(params: {
+  orderId: string;
+  paymentId: string;
+  expectedAmountPaise: number;
+}): Promise<{ captured: boolean; error?: string }> {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret) {
+    return { captured: false, error: "Razorpay verification is not configured." };
+  }
+
+  try {
+    const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+    const res = await fetch(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(params.paymentId)}`,
+      { headers: { Authorization: `Basic ${auth}` }, cache: "no-store" }
+    );
+    if (!res.ok) return { captured: false, error: "Razorpay could not verify this payment." };
+
+    const payment = await res.json();
+    const captured =
+      payment.status === "captured" &&
+      payment.order_id === params.orderId &&
+      payment.amount === params.expectedAmountPaise &&
+      String(payment.currency).toUpperCase() === "INR";
+    return {
+      captured,
+      error: captured
+        ? undefined
+        : "Razorpay payment is not captured for this order and amount.",
+    };
+  } catch {
+    return { captured: false, error: "Could not verify payment with Razorpay." };
   }
 }
 
