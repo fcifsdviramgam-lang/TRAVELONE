@@ -245,7 +245,7 @@ export async function executeAuthorizedBookingSaga(input: ExecuteBookingInput) {
     return rank(a.role) - rank(b.role);
   });
 
-  const allowSim = process.env.NODE_ENV !== "production";
+  const allowSim = (process.env.NODE_ENV as string) !== "production";
   const simOpts = allowSim ? input.sim : undefined;
 
   const confirmedSegmentOrders: {
