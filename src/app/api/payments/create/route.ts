@@ -111,7 +111,7 @@ export async function POST(req: Request) {
   }
 
   const finalAmountInr = Math.max(0, Math.round(Number(hold.totalPayableInr) - discountInr));
-  const allowSim = process.env.NODE_ENV !== "production";
+  const allowSim = (process.env.NODE_ENV as string) !== "production";
 
   const capture = await executePaymentCapture({
     amountInr: finalAmountInr,
