@@ -118,10 +118,18 @@
   /* Animated ColorOS 17 Ambient Luminous Backdrop */
   .cos-aurora-bg {
     position: fixed;
-    inset: -12% -12% auto -12%;
-    height: 62vh;
+    inset: 0;
+    overflow: clip;
+    contain: paint;
     z-index: -1;
     pointer-events: none;
+  }
+
+  .cos-aurora-bg::before {
+    content: "";
+    position: absolute;
+    inset: -12% -12% auto -12%;
+    height: 62vh;
     background:
       radial-gradient(45% 65% at 18% 22%, var(--cos-aurora-1) 0%, transparent 72%),
       radial-gradient(42% 60% at 82% 18%, var(--cos-aurora-2) 0%, transparent 72%);
@@ -271,7 +279,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cos-aurora-bg,
+  .cos-aurora-bg::before,
   .cos-page-enter,
   .cos-pop-enter,
   .cos-stagger > *,

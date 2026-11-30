@@ -348,8 +348,8 @@ function PlannerInner() {
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-30 px-4 sm:px-6 pt-3">
-        <div className="max-w-7xl mx-auto cos-glass rounded-full h-14 px-4 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2 font-extrabold">
+        <div className="max-w-7xl mx-auto cos-glass rounded-[24px] min-h-14 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+        <Link href="/" className="flex shrink-0 items-center gap-2 font-extrabold">
           <span
             className="w-8 h-8 rounded-2xl flex items-center justify-center text-white shadow-cos-glow"
             style={{ background: "linear-gradient(145deg, #1a7aff 0%, #0052cc 100%)" }}
@@ -361,7 +361,7 @@ function PlannerInner() {
         <div className="hidden lg:flex">
           <FluidCloudPill authenticated={isAuthenticated} />
         </div>
-        <div className="flex items-center gap-3 text-xs font-medium">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-medium">
           <select aria-label={t("language")} value={lang} onChange={e => setLang(e.target.value as "en" | "hi" | "gu")}
             className="px-2 py-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-xs font-semibold border-0">
             <option value="en">English</option><option value="hi">हिंदी</option><option value="gu">ગુજરાતી</option>
@@ -432,7 +432,7 @@ function PlannerInner() {
             {t("cityOnly")}
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="cos-segment text-xs font-semibold">
+            <div className="cos-segment flex-wrap text-xs font-semibold">
               {[
                 { id: "one_way", label: t("oneWay") },
                 { id: "round_trip", label: t("roundTrip") },
@@ -788,7 +788,7 @@ function PlannerInner() {
 
         {/* Main Split Layout: Journey Cards + Map */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 space-y-4">
+          <div className="min-w-0 lg:col-span-7 space-y-4">
             {reviewJourney && <JourneyAvailability key={reviewJourney.availabilityToken}
               journey={reviewJourney} currency={currency} backup={backup} onReviewBackup={(option) => {
                 setSelectedId(option.id); setReviewJourney(option);
@@ -969,7 +969,7 @@ function PlannerInner() {
           </div>
 
           {/* Right Map + Segment Details */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className="min-w-0 lg:col-span-5 space-y-4">
             <div className="lg:sticky lg:top-20 space-y-4">
               <JourneyMap
                 segments={selectedJourney?.segments || []}
@@ -1023,17 +1023,19 @@ function PlannerInner() {
           ref={compareDialog}
           aria-labelledby="journey-comparison-title"
           onClose={() => setShowCompare(false)}
-          className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-5xl overflow-auto rounded-[28px] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 backdrop:bg-slate-950/60"
+          className="m-auto max-h-[90vh] w-11/12 max-w-5xl overflow-y-auto rounded-[28px] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 backdrop:bg-slate-950/60"
         >
           <div
             className="p-4 sm:p-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 id="journey-comparison-title" className="font-bold text-base">Journey comparison</h2>
-              <button type="button" aria-label="Close journey comparison" onClick={() => setShowCompare(false)}>
+              <button type="button" aria-label="Close journey comparison" onClick={() => setShowCompare(false)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800">
@@ -1074,6 +1076,7 @@ function PlannerInner() {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
         </dialog>
 

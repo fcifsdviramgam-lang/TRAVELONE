@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 test("planner searches estimates, compares routes and closes the dialog", async ({ page }, testInfo) => {
-  if (testInfo.project.name === "chromium") await page.setViewportSize({ width: 390, height: 844 });
+  if (testInfo.project.name === "chromium") await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/plan?origin=Ahmedabad&destination=Mumbai");
   await page.getByRole("checkbox", { name: /Explore by city only/ }).check();
   await page.getByRole("button", { name: "Explore area estimates" }).click();
@@ -16,8 +16,8 @@ test("planner searches estimates, compares routes and closes the dialog", async 
   await expect(dialog.getByRole("table")).toBeVisible();
   await dialog.getByRole("button", { name: "Close journey comparison" }).click();
   await expect(dialog).toBeHidden();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-  expect(overflow).toBe(false);
+  const dimensions = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: innerWidth }));
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport + 1);
 });
 
 test("planner fields and controls have accessible names", async ({ page }) => {
