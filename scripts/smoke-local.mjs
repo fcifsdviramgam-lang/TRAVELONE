@@ -253,7 +253,7 @@ const journeyCases = [
   ["Mehsana to Ahmedabad by public transport", { origin:"Mehsana", destination:"Ahmedabad", preferredModes:["train","govt_bus"], avoidModes:["flight"] }],
   ["Viramgam to Gandhidham by rail", { origin:"Viramgam", destination:"Gandhidham", preferredModes:["train"] }],
   ["door-to-door cab, train and metro", { origin:"Ahmedabad", destination:"Mumbai",
-    originPoint:{lat:23.01,lng:72.52}, destinationPoint:{lat:19.11,lng:72.87}, requireDoorPoints:true, preferredModes:["train"] }],
+    originPoint:{lat:23.05,lng:72.47}, destinationPoint:{lat:19.069,lng:72.870}, requireDoorPoints:true, preferredModes:["train"] }],
   ["journey under ₹3,000", { origin:"Ahmedabad", destination:"Mumbai", budgetInr:3000 }],
   ["family with children and heavy luggage", { origin:"Ahmedabad", destination:"Mumbai", adults:2, children:2, luggage:"heavy" }],
   ["senior traveler", { origin:"Ahmedabad", destination:"Mumbai", adults:0, seniors:1, maxTransfers:1 }],

@@ -5,7 +5,9 @@ export function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/api/")) {
     if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
       const origin = request.headers.get("origin");
-      const sameOrigin = !origin || origin === request.nextUrl.origin || origin === getAppOrigin();
+      const targetHost = request.headers.get("host");
+      const requestOrigin = targetHost ? `${request.nextUrl.protocol}//${targetHost}` : request.nextUrl.origin;
+      const sameOrigin = !origin || origin === requestOrigin || origin === getAppOrigin();
       if (!sameOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
         return NextResponse.json({ error: "Cross-origin changes are not permitted." }, { status: 403 });
       }

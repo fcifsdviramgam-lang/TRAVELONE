@@ -46,7 +46,8 @@ describe("door-to-door journey planning", () => {
         }
         for (const leg of option.segments) {
           expect(leg.externalBookingUrl ?? "").not.toContain(encodeURIComponent(leg.toName));
-          if (leg.role !== "main") expect(["auto", "cab"]).toContain(leg.mode);
+          if (leg.role === "first_mile" || leg.role === "last_mile") expect(["auto", "cab"]).toContain(leg.mode);
+          if (leg.role === "transfer") expect(["walk", "metro"]).toContain(leg.mode);
         }
       }
     }

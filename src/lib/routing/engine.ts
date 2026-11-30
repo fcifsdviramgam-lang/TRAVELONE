@@ -329,7 +329,6 @@ export function planMultimodalJourneys(
       role: "main",
       mode: "train",
       providerName: "Indian Railways — Superfast Express (Demo Schedule)",
-      serviceCode: "12956 / SF EXP",
       travelClass: "3A AC Tier",
       isAc: true,
       refundable: true,
@@ -346,7 +345,6 @@ export function planMultimodalJourneys(
       departIso: trainDepart,
       fareInr: trainFare,
       cancellationPolicy: "IRCTC slab rules apply based on hours before chart preparation.",
-      platformOrGate: "PF 2 (Est.)",
     });
     segs.push(s2);
 
@@ -392,6 +390,45 @@ export function planMultimodalJourneys(
           "Balances cost, low carbon footprint, high luggage space, and a realistic 30-minute railway boarding buffer.",
       })
     );
+
+    if (req.destinationPoint && dHub.key === "mumbai" && req.luggage !== "heavy" && !req.accessibleOnly) {
+      // Mumbai Metro Line 3 connects these stations. All timings and fares below are estimates.
+      const entry = { name: "Jagannath Shankar Sheth Metro", lat: 18.9708, lng: 72.8220 };
+      const exit = { name: "Bandra–Kurla Complex Metro", lat: 19.0607, lng: 72.8547 };
+      const railToExitKm = haversineKm(entry.lat, entry.lng, exit.lat, exit.lng);
+      const doorFromExitKm = haversineKm(exit.lat, exit.lng, dDoorLat, dDoorLng);
+      const walk = buildSegment({
+        id: "m3-walk", order: 3, role: "transfer", mode: "walk", providerName: "Walk to Metro Line 3",
+        isAc: false, refundable: false, dataSource: "demo_adapter", fromName: dHub.railwayStation, toName: entry.name,
+        fromLat: dHub.railLat, fromLng: dHub.railLng, toLat: entry.lat, toLng: entry.lng,
+        distanceKm: 0.5, durationMin: 12, transferBufferMin: 12, departIso: lastDepart,
+        fareInr: 0, cancellationPolicy: "No ticket needed for the walk.",
+      });
+      const metroDeparture = addMinutes(walk.scheduledArriveAt, walk.transferBufferMin);
+      const metroHour = new Date(Date.parse(metroDeparture) + 330 * 60_000).getUTCHours();
+      if (doorFromExitKm <= 5 && metroHour >= 7 && metroHour < 21) {
+        const metro = buildSegment({
+          id: "m3-metro", order: 4, role: "transfer", mode: "metro", providerName: "Mumbai Metro Line 3 (planning estimate)",
+          isAc: true, refundable: false, dataSource: "demo_adapter", fromName: entry.name, toName: exit.name,
+          fromLat: entry.lat, fromLng: entry.lng, toLat: exit.lat, toLng: exit.lng,
+          distanceKm: railToExitKm * 1.15, durationMin: 35, transferBufferMin: 10, departIso: metroDeparture,
+          fareInr: 50 * pax, cancellationPolicy: "Check Mumbai Metro's ticketing rules.",
+        });
+        const cab = buildSegment({
+          id: "m3-cab", order: 5, role: "last_mile", mode: "cab", providerName: "Local cab (planning estimate)",
+          isAc: true, refundable: false, dataSource: "demo_adapter", fromName: exit.name, toName: req.destination,
+          fromLat: exit.lat, fromLng: exit.lng, toLat: dDoorLat, toLng: dDoorLng,
+          distanceKm: doorFromExitKm * 1.25, durationMin: Math.max(8, doorFromExitKm * 4), transferBufferMin: 0,
+          departIso: addMinutes(metro.scheduledArriveAt, metro.transferBufferMin),
+          fareInr: estimateLocalFare("cab", doorFromExitKm * 1.25, pax), cancellationPolicy: "Check with the ride provider.",
+        });
+        candidates.push(assembleJourney({
+          id: `j-train-metro-${oHub.key}`, category: "Alternative", originLabel: req.origin, destinationLabel: req.destination,
+          segments: [s1, s2, walk, metro, cab], luggage: req.luggage,
+          explanation: "Transfer on foot at Mumbai Central, use Metro Line 3 to Bandra–Kurla Complex, then check local cab options for the final leg.",
+        }));
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
