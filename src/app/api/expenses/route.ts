@@ -5,6 +5,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
 import { generateRecordCode } from "@/lib/format";
+import { parseJsonBody } from "@/lib/http";
+import { indiaTimeMs } from "@/lib/routing/india-time";
 import { logAudit } from "@/lib/audit";
 
 const createExpenseSchema = z.object({
@@ -13,7 +15,7 @@ const createExpenseSchema = z.object({
   vendorName: z.string().max(120).optional(),
   paidByName: z.string().max(100).optional(),
   description: z.string().max(500).optional(),
-  expenseDate: z.string().min(8),
+  expenseDate: z.string().refine(value => Number.isFinite(indiaTimeMs(value, "00:00")), "Choose a valid date (YYYY-MM-DD)."),
   amountInr: z.coerce.number().positive("Amount must be greater than 0"),
 });
 
@@ -28,8 +30,14 @@ export async function GET(req: Request) {
   }
 
   const { searchParams } = new URL(req.url);
-  const page = Math.max(1, Number(searchParams.get("page") || 1));
-  const limit = Math.min(200, Math.max(1, Number(searchParams.get("limit") || 100)));
+  const pagination = z.object({
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  }).safeParse({ page: searchParams.get("page") ?? undefined, limit: searchParams.get("limit") ?? undefined });
+  if (!pagination.success) {
+    return NextResponse.json({ error: "Choose a valid page and a limit between 1 and 200." }, { status: 400 });
+  }
+  const { page, limit } = pagination.data;
   const where = {
     deletedAt: null,
     ...(isElevatedRole(user.role) ? {} : { userId: user.id }),
@@ -69,14 +77,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const parsed = createExpenseSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid expense data" },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonBody(req, createExpenseSchema);
+    if (parsed.error) return parsed.error;
 
     const d = parsed.data;
     if (d.tripId) {

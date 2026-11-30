@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { safeAccountReturnPath } from "@/lib/privacy-return-path";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Compass, ShieldCheck, Smartphone } from "lucide-react";
 
@@ -12,15 +13,10 @@ const OAUTH_ERROR_MAP: Record<string, string> = {
   account_disabled: "This account has been disabled by an administrator.",
 };
 
-function sanitizeNextPath(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/dashboard";
-  return raw;
-}
-
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = sanitizeNextPath(searchParams.get("next"));
+  const nextPath = safeAccountReturnPath(searchParams.get("next"));
 
   const [mode, setMode] = useState<"login" | "otp" | "register">("login");
   const [fullName, setFullName] = useState("");
@@ -106,6 +102,8 @@ function LoginContent() {
         setOtpSent(true);
         if (data.devOtpPreview) setDevOtpHint(data.devOtpPreview);
       }
+    } catch {
+      setError("Network error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -130,6 +128,8 @@ function LoginContent() {
         router.push(nextPath);
         router.refresh();
       }
+    } catch {
+      setError("Network error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -155,6 +155,8 @@ function LoginContent() {
         router.push(nextPath);
         router.refresh();
       }
+    } catch {
+      setError("Network error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }

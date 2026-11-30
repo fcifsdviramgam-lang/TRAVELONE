@@ -343,7 +343,8 @@ export interface JourneySearchRequest {
   tripType: "one_way" | "round_trip" | "multi_city";
   travelDate: string; // YYYY-MM-DD
   departureTime: string; // HH:MM
-  requiredArrivalTime?: string; // HH:MM optional
+  requiredArrivalTime?: string; // HH:MM optional (IST)
+  requiredArrivalDate?: string; // defaults to travelDate
   adults: number;
   children: number;
   seniors: number;

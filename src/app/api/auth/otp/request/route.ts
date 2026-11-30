@@ -41,6 +41,12 @@ export async function POST(req: Request) {
   }
 
   const msg91Configured = isMsg91Configured();
+  if (!msg91Configured && process.env.NODE_ENV === "production") {
+    return NextResponse.json(
+      { error: "Mobile sign-in is unavailable until the SMS provider is configured." },
+      { status: 503 }
+    );
+  }
   const otp = msg91Configured || process.env.NODE_ENV === "production"
     ? null
     : String(crypto.randomInt(100000, 999999));
