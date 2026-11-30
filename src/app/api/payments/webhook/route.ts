@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { readTextBody } from "@/lib/http";
+import { sha256Hex } from "@/lib/crypto";
 import {
   verifyWebhookSignature,
   verifyStripeWebhookSignature,
 } from "@/lib/payments/gateway";
 
 export async function POST(req: Request) {
-  const rawBody = await req.text();
+  const body = await readTextBody(req);
+  if (body.error) return body.error;
+  const rawBody = body.data;
   const stripeSig = req.headers.get("stripe-signature");
   const razorpaySig =
     req.headers.get("x-razorpay-signature") ||
@@ -41,84 +47,77 @@ export async function POST(req: Request) {
     gateway = "razorpay";
   }
 
+  let raw: unknown;
   try {
-    const event = JSON.parse(rawBody);
-    const webhookEventId =
-      req.headers.get("x-razorpay-event-id") ||
-      (event?.id ? String(event.id) : null) ||
-      (event?.eventId ? String(event.eventId) : null);
-
-    const eventType = String(event?.event || event?.type || "unknown");
-    const orderId =
-      gateway === "stripe"
-        ? event?.data?.object?.id || event?.orderId
-        : event?.payload?.payment?.entity?.order_id || event?.orderId;
-
-    // Persistent pre-booking deduplication via WebhookEvent table
-    if (webhookEventId) {
-      const existing = await prisma.webhookEvent.findUnique({
-        where: { eventId: webhookEventId },
-        select: { id: true },
-      });
-      if (existing) {
-        return NextResponse.json({ received: true, duplicateIgnored: true });
-      }
-      await prisma.webhookEvent.create({
-        data: {
-          eventId: webhookEventId,
-          gateway,
-          eventType,
-          orderId: orderId ? String(orderId) : null,
-        },
-      });
-    }
-
-    const status =
-      eventType === "payment.captured" || eventType === "payment_intent.succeeded"
-        ? "captured"
-        : eventType === "refund.processed" || eventType === "charge.refunded"
-        ? "refunded"
-        : eventType === "payment.failed" || eventType === "payment_intent.payment_failed"
-        ? "failed"
-        : event?.status;
-
-    if (orderId && ["captured", "failed", "refunded"].includes(String(status))) {
-      const matchedOrders = await prisma.paymentOrder.findMany({
-        where: { gatewayOrderId: String(orderId) },
-        select: { id: true, tripRequestId: true },
-      });
-
-      await prisma.$transaction([
-        prisma.paymentTransaction.updateMany({
-          where: { gatewayOrderId: String(orderId) },
-          data: {
-            status: String(status),
-            ...(webhookEventId ? { webhookEventId } : {}),
-          },
-        }),
-        prisma.paymentOrder.updateMany({
-          where: { gatewayOrderId: String(orderId) },
-          data: {
-            status: status === "captured" ? "verified" : String(status),
-            verifiedVia: `${gateway}_webhook_hmac`,
-            verifiedAt: status === "captured" ? new Date() : undefined,
-          },
-        }),
-        ...(status === "captured" && matchedOrders.length > 0
-          ? [
-              prisma.tripRequest.updateMany({
-                where: {
-                  id: { in: matchedOrders.map((o) => o.tripRequestId) },
-                  lifecycleState: { in: ["AWAITING_PAYMENT", "PAYMENT_AUTHORIZED"] },
-                },
-                data: { lifecycleState: "PAYMENT_VERIFIED" },
-              }),
-            ]
-          : []),
-      ]);
-    }
-    return NextResponse.json({ received: true, duplicateIgnored: false });
+    raw = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: "Malformed webhook payload" }, { status: 400 });
+  }
+
+  const entity = z.object({
+    id: z.string().max(160).optional(), order_id: z.string().max(160).optional(),
+    payment_intent: z.string().max(160).nullable().optional(), currency: z.string().max(3).optional(),
+    amount: z.number().int().nonnegative().optional(), amount_received: z.number().int().nonnegative().optional(),
+    amount_refunded: z.number().int().nonnegative().optional(), refunded: z.boolean().optional(),
+  });
+  const parsed = z.object({
+    id: z.string().max(160).optional(), type: z.string().max(120).optional(), event: z.string().max(120).optional(),
+    data: z.object({ object: entity.optional() }).optional(),
+    payload: z.object({ payment: z.object({ entity: entity.optional() }).optional() }).optional(),
+  }).safeParse(raw);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
+
+  const event = parsed.data;
+  const stripe = gateway === "stripe";
+  const eventType = (stripe ? event.type : event.event) || "unknown";
+  const payment = stripe ? event.data?.object : event.payload?.payment?.entity;
+  const captured = eventType === (stripe ? "payment_intent.succeeded" : "payment.captured");
+  const failed = eventType === (stripe ? "payment_intent.payment_failed" : "payment.failed");
+  const refund = stripe ? eventType === "charge.refunded" && payment?.refunded === true
+    : eventType === "refund.processed" && payment?.amount_refunded === payment?.amount && payment?.amount !== undefined;
+  const orderId = (stripe ? (refund ? payment?.payment_intent : payment?.id) : payment?.order_id) || null;
+  const eventId = stripe && event.id ? event.id : sha256Hex(rawBody);
+
+  try {
+    const duplicateIgnored = await prisma.$transaction(async tx => {
+      const receipt = await tx.webhookEvent.createMany({
+        data: [{ eventId, gateway, eventType, orderId }], skipDuplicates: true,
+      });
+      if (!receipt.count) return true;
+      if (!orderId || !(captured || failed || refund)) return false;
+      const order = await tx.paymentOrder.findUnique({ where: { gatewayOrderId: orderId } });
+      if (!order || order.gateway !== gateway) return false;
+
+      const expectedPaise = Math.round(Number(order.amountInr) * 100);
+      const actualPaise = refund ? payment?.amount_refunded : stripe && captured ? payment?.amount_received : payment?.amount;
+      if (payment?.currency?.toUpperCase() !== "INR" || actualPaise !== expectedPaise) return false;
+
+      const eligible = captured ? ["created", "authorized", "failed"] : failed ? ["created", "authorized"] : ["verified"];
+      const updated = await tx.paymentOrder.updateMany({
+        where: { id: order.id, status: { in: eligible } },
+        data: {
+          status: captured ? "verified" : failed ? "failed" : "refunded",
+          ...(captured ? { gatewayPaymentId: payment?.id, verifiedAt: new Date(), verifiedVia: `${gateway}_webhook_hmac` } : {}),
+        },
+      });
+      if (!updated.count) return false;
+      await tx.paymentTransaction.updateMany({
+        where: {
+          paymentOrderId: order.id, gateway, amountInr: order.amountInr,
+          status: { in: captured ? ["created", "failed"] : failed ? ["created"] : ["captured"] },
+        },
+        data: { status: captured ? "captured" : failed ? "failed" : "refunded" },
+      });
+      if (captured) {
+        await tx.tripRequest.updateMany({
+          where: { id: order.tripRequestId, lifecycleState: { in: ["AWAITING_PAYMENT", "PAYMENT_AUTHORIZED"] } },
+          data: { lifecycleState: "PAYMENT_VERIFIED" },
+        });
+      }
+      return false;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    return NextResponse.json({ received: true, duplicateIgnored });
+  } catch {
+    return NextResponse.json({ error: "Webhook processing temporarily unavailable." }, { status: 503 });
   }
 }

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { getCurrentUser, hasPermission } from "@/lib/auth";
 import { runAiTravelAgent } from "@/lib/ai";
 import { getAppSettings } from "@/lib/settings";
 import { logAudit } from "@/lib/audit";
@@ -99,20 +99,19 @@ export async function POST(req: Request) {
     });
   }
 
-  const elevated = isElevatedRole(user.role);
   const [trips, bookings, expenses, docs] = await Promise.all([
     prisma.trip.findMany({
-      where: elevated ? { deletedAt: null } : { ownerId: user.id, deletedAt: null },
+      where: { ownerId: user.id, deletedAt: null },
       orderBy: { startDate: "desc" },
       take: 10,
     }),
     prisma.booking.findMany({
-      where: elevated ? {} : { userId: user.id },
+      where: { userId: user.id },
       orderBy: { createdAt: "desc" },
       take: 10,
     }),
     prisma.expense.findMany({
-      where: elevated ? { deletedAt: null } : { userId: user.id, deletedAt: null },
+      where: { userId: user.id, deletedAt: null },
       orderBy: { expenseDate: "desc" },
       take: 15,
     }),
@@ -120,15 +119,7 @@ export async function POST(req: Request) {
       where: {
         deletedAt: null,
         extractedText: { not: null },
-        ...(elevated
-          ? {}
-          : {
-              OR: [
-                { ownerId: user.id },
-                { accessScope: "organization" },
-                { accessScope: "department", department: user.department },
-              ],
-            }),
+        ownerId: user.id,
       },
       select: { title: true, category: true, extractedText: true },
       orderBy: { createdAt: "desc" },

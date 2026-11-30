@@ -1,0 +1,68 @@
+name: TravelOne quality
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: travelone-quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Build, audit and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: travelone_qa
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: travelone_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U travelone_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://travelone_qa:fixture-only@127.0.0.1:5432/travelone_qa
+      AUTH_SECRET: fixture-auth-secret-for-isolated-travelone-tests
+      ENCRYPTION_KEY: fixture-encryption-key-for-isolated-tests
+      CRON_SECRET: fixture-cron-secret-for-isolated-tests
+      AUDIT_DISPOSABLE_DB: "1"
+      TRAVELONE_WEATHER_DISABLED: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --include=dev
+      - run: npm run db:generate
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - name: Prepare disposable PostgreSQL
+        run: npx prisma db push --skip-generate
+      - name: Run local HTTP and database integration tests
+        run: |
+          npm run start:prod -- --hostname 127.0.0.1 --port 3108 > travelone-server.log 2>&1 &
+          for attempt in {1..20}; do
+            if curl --silent --fail http://127.0.0.1:3108/api/health > /dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:3108/api/health > /dev/null
+          npm run test:integration
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e

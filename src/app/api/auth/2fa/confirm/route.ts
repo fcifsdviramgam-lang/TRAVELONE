@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { parseJsonBody } from "@/lib/http";
-import { authenticator } from "otplib";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { logAudit } from "@/lib/audit";
+import { verifyAuthenticatorCode } from "@/lib/totp";
 
 const schema = z.object({
   code: z.string().regex(/^\d{6}$/, "Enter a valid 6-digit authenticator code"),
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   }
 
   const secret = decryptSecret(dbUser.twoFactorSecretEnc);
-  const valid = authenticator.verify({ token: parsed.data.code, secret });
+  const valid = verifyAuthenticatorCode(parsed.data.code, secret);
   if (!valid) {
     return NextResponse.json({ error: "Invalid 6-digit code. Please try again." }, { status: 400 });
   }

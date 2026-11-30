@@ -1,5 +1,6 @@
 import { planMultimodalJourneys } from "@/lib/routing/engine";
 import type { CompleteJourneyOption } from "@/lib/providers/types";
+import { indiaDate } from "@/lib/routing/india-time";
 
 export interface TripSuggestion {
   title: string;
@@ -180,22 +181,21 @@ export async function runAiTravelAgent(params: {
   // 1. Google Gemini API
   if (provider === "gemini" && process.env.GEMINI_API_KEY) {
     const model = params.modelOverride || process.env.GEMINI_MODEL || "gemini-2.5-flash";
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(6500),
+      headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: params.prompt }] }],
-        generationConfig: { temperature: 0.3 },
+        generationConfig: { temperature: 0.3, maxOutputTokens: 1024 },
       }),
-    });
+    }).catch(() => null);
 
-    if (res.ok) {
-      const data = await res.json();
-      const text =
-        data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-        "I could not generate a response.";
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    const text: unknown = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (typeof text === "string" && text.trim()) {
       const promptTokens = Number(data?.usageMetadata?.promptTokenCount || 0);
       const completionTokens = Number(data?.usageMetadata?.candidatesTokenCount || 0);
       const totalTokens = Number(
@@ -222,6 +222,7 @@ export async function runAiTravelAgent(params: {
     const model = params.modelOverride || process.env.OPENAI_MODEL || "gpt-4o-mini";
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
+      signal: AbortSignal.timeout(6500),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
@@ -229,17 +230,17 @@ export async function runAiTravelAgent(params: {
       body: JSON.stringify({
         model,
         temperature: 0.3,
+        max_completion_tokens: 1024,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: params.prompt },
         ],
       }),
-    });
+    }).catch(() => null);
 
-    if (res.ok) {
-      const data = await res.json();
-      const text =
-        data?.choices?.[0]?.message?.content || "I could not generate a response.";
+    const data = res?.ok ? await res.json().catch(() => null) : null;
+    const text: unknown = data?.choices?.[0]?.message?.content;
+    if (typeof text === "string" && text.trim()) {
       const promptTokens = Number(data?.usage?.prompt_tokens || 0);
       const completionTokens = Number(data?.usage?.completion_tokens || 0);
       const totalTokens = Number(data?.usage?.total_tokens || promptTokens + completionTokens);
@@ -262,8 +263,8 @@ export async function runAiTravelAgent(params: {
   // 3. Deterministic Local Response (works even before GEMINI_API_KEY / OPENAI_API_KEY is added)
   if (toolResult && computedJourneys.length > 0) {
     const top = computedJourneys[0];
-    const startDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-    const endDate = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10);
+    const startDate = indiaDate(new Date(top.departureAt));
+    const endDate = indiaDate(new Date(top.arrivalAt));
     return {
       reply:
         `TravelOne's deterministic multimodal engine found **${computedJourneys.length} door-to-door options** from **${toolResult.origin}** to **${toolResult.destination}** (labeled demonstration fare estimates):\n\n` +
@@ -292,8 +293,7 @@ export async function runAiTravelAgent(params: {
 
   return {
     reply:
-      `Add \`GEMINI_API_KEY\` or \`OPENAI_API_KEY\` in \`.env\` for full conversational AI.\n\n` +
-      `TravelOne's deterministic router works right now! Try asking: *"Take me from Mehsana to Mumbai Airport tomorrow"* or *"Find the cheapest route from Ahmedabad to Delhi under ₹3,000"*.`,
+      `Describe where you want to leave from, your destination and when you want to travel. For example, "Mehsana to Mumbai tomorrow under ₹3,000."`,
     provider: "deterministic-router",
     model: "travelone-engine",
     promptTokens: 0,

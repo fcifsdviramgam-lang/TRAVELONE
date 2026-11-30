@@ -5,9 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { randomTokenHex, sha256Hex } from "@/lib/crypto";
 import { sendPasswordResetEmail } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { getAppOrigin } from "@/lib/app-origin";
 
 const schema = z.object({
-  email: z.string().email().toLowerCase(),
+  email: z.string().trim().email().max(254).toLowerCase(),
 });
 
 export async function POST(req: Request) {
@@ -22,10 +23,15 @@ export async function POST(req: Request) {
   const parsed = await parseJsonBody(req, schema);
   if (parsed.error) return parsed.error;
 
+  const baseUrl = getAppOrigin();
+  if (process.env.NODE_ENV === "production" && (!baseUrl || !process.env.RESEND_API_KEY?.trim())) {
+    return NextResponse.json({ error: "Password reset email is temporarily unavailable." }, { status: 503 });
+  }
+
   const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
   let devResetUrl: string | undefined;
 
-  if (user && user.isActive) {
+  if (user?.isActive && baseUrl && !user.email.endsWith("@travelone.local")) {
     const rawToken = randomTokenHex(32);
     const tokenHash = sha256Hex(rawToken);
     const expiry = new Date(Date.now() + 30 * 60 * 1000);
@@ -35,23 +41,25 @@ export async function POST(req: Request) {
       data: { resetTokenHash: tokenHash, resetTokenExpiry: expiry },
     });
 
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-    const resetUrl = `${baseUrl.replace(/\/$/, "")}/reset-password?token=${rawToken}`;
-    const delivery = await sendPasswordResetEmail({
+    const resetUrl = `${baseUrl}/reset-password?token=${rawToken}`;
+    const delivered = await sendPasswordResetEmail({
       to: user.email,
-      fullName: user.fullName,
       resetUrl,
     });
 
-    // Only expose devResetUrl in non-production when email API key is absent
-    if (!delivery.delivered && process.env.NODE_ENV !== "production") {
+    if (!delivered && process.env.NODE_ENV !== "production" && !process.env.RESEND_API_KEY?.trim()) {
       devResetUrl = resetUrl;
+    } else if (!delivered) {
+      await prisma.user.updateMany({
+        where: { id: user.id, resetTokenHash: tokenHash },
+        data: { resetTokenHash: null, resetTokenExpiry: null },
+      });
     }
   }
 
   return NextResponse.json({
     message:
-      "If an account exists for that email, password reset instructions have been issued (valid for 30 minutes).",
+      "If an eligible account exists, check your email for a reset link. The link expires in 30 minutes.",
     ...(devResetUrl ? { devResetUrl } : {}),
   });
 }

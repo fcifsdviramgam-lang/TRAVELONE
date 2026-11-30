@@ -138,6 +138,12 @@ function PlannerInner() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
+  const compareDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = compareDialog.current;
+    if (showCompare && dialog && !dialog.open) dialog.showModal();
+    if (!showCompare && dialog?.open) dialog.close();
+  }, [showCompare]);
   const [loading, setLoading] = useState(false);
   const [duffelFlightSearch, setDuffelFlightSearch] = useState<DuffelFlightSearch | null>(null);
   const flightSearchSequence = useRef(0);
@@ -312,10 +318,14 @@ function PlannerInner() {
       return;
     }
     navigator.geolocation.getCurrentPosition((pos) => {
+      if (!Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy > 250) {
+        notify(t("locationUnavailable"), "error");
+        return;
+      }
       const point = doorPointSchema.safeParse({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       if (!point.success) return notify(t("IndiaOnly"), "error");
       setOrigin(pinLabel(point.data)); setOriginPoint(point.data);
-    }, () => notify(t("locationUnavailable"), "error"));
+    }, () => notify(t("locationUnavailable"), "error"), { timeout: 8000, maximumAge: 30_000 });
   };
 
   const toggleCompare = (id: string) => {
@@ -338,8 +348,8 @@ function PlannerInner() {
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-30 px-4 sm:px-6 pt-3">
-        <div className="max-w-7xl mx-auto cos-glass rounded-full h-14 px-4 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2 font-extrabold">
+        <div className="max-w-7xl mx-auto cos-glass rounded-[24px] min-h-14 px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+        <Link href="/" className="flex shrink-0 items-center gap-2 font-extrabold">
           <span
             className="w-8 h-8 rounded-2xl flex items-center justify-center text-white shadow-cos-glow"
             style={{ background: "linear-gradient(145deg, #1a7aff 0%, #0052cc 100%)" }}
@@ -351,7 +361,7 @@ function PlannerInner() {
         <div className="hidden lg:flex">
           <FluidCloudPill authenticated={isAuthenticated} />
         </div>
-        <div className="flex items-center gap-3 text-xs font-medium">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-medium">
           <select aria-label={t("language")} value={lang} onChange={e => setLang(e.target.value as "en" | "hi" | "gu")}
             className="px-2 py-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-xs font-semibold border-0">
             <option value="en">English</option><option value="hi">हिंदी</option><option value="gu">ગુજરાતી</option>
@@ -381,7 +391,7 @@ function PlannerInner() {
           {compareIds.length >= 2 && (
             <button
               onClick={() => setShowCompare(true)}
-              className="hidden sm:inline-flex cos-btn-primary px-3.5 py-1.5 text-xs"
+              className="hidden md:inline-flex cos-btn-primary px-3.5 py-1.5 text-xs"
             >
               <Scale className="w-3.5 h-3.5" /> Compare ({compareIds.length}/4)
             </button>
@@ -390,7 +400,7 @@ function PlannerInner() {
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+      <main className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
         {replaceBookingCode && (
           <div className="px-4 py-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
             <span>
@@ -416,13 +426,13 @@ function PlannerInner() {
             </div>
             <Link className="text-xs font-semibold underline" href="/saved-journeys">{t("savedJourneys")}</Link>
           </div>
-          <fieldset disabled={loading} className="m-0 min-w-0 space-y-3.5 border-0 p-0 disabled:opacity-80">
+          <fieldset disabled={loading} aria-busy={loading} className="m-0 min-w-0 space-y-3.5 border-0 p-0 disabled:opacity-80">
           <label className="flex w-fit items-center gap-2 text-xs">
             <input type="checkbox" checked={roughSearch} onChange={e => { setRoughSearch(e.target.checked); setSearchError(""); }} />
             {t("cityOnly")}
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="cos-segment text-xs font-semibold">
+            <div className="cos-segment flex-wrap text-xs font-semibold">
               {[
                 { id: "one_way", label: t("oneWay") },
                 { id: "round_trip", label: t("roundTrip") },
@@ -431,6 +441,7 @@ function PlannerInner() {
                 <button
                   key={t.id}
                   type="button"
+                  aria-pressed={tripType === t.id}
                   onClick={() => setTripType(t.id as "one_way" | "round_trip" | "multi_city")}
                   className={`px-3.5 py-1.5 rounded-full transition-all ${
                     tripType === t.id
@@ -477,7 +488,7 @@ function PlannerInner() {
             <div className="md:col-span-2">
               <div className="text-[11px] font-medium text-slate-500 mb-1">{t("dateTime")}</div>
               <div className="flex gap-1">
-                <input type="date" required aria-label={t("travelDate")} value={travelDate}
+                <input type="date" required aria-label={t("travelDate")} value={travelDate} min={indiaDate()}
                   onChange={e => setTravelDate(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
                 <input type="time" required aria-label={t("departureTime")} value={departureTime}
                   onChange={e => setDepartureTime(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
@@ -496,6 +507,7 @@ function PlannerInner() {
               <label className="block text-[11px] font-medium text-slate-500 mb-1">{t("modeMaxTransfers")}</label>
               <div className="flex gap-1">
                 <select
+                  aria-label="Transport mode"
                   value={filterMode}
                   onChange={(e) => setFilterMode(e.target.value)}
                   className="w-1/2 px-2 py-2 cos-input text-xs"
@@ -508,6 +520,7 @@ function PlannerInner() {
                   ))}
                 </select>
                 <select
+                  aria-label="Maximum transfers"
                   value={maxTransfers}
                   onChange={(e) => setMaxTransfers(e.target.value)}
                   className="w-1/2 px-2 py-2 cos-input text-xs"
@@ -558,6 +571,7 @@ function PlannerInner() {
                   </div>
                   <input
                     type="date"
+                    aria-label={`Leg ${idx + 2} pickup date`}
                     value={stop.travelDate}
                     onChange={(e) =>
                       setExtraStops((prev) =>
@@ -658,25 +672,28 @@ function PlannerInner() {
             </label>}
             {requiredArrivalTime && <p className="basis-full text-[11px] text-slate-600 dark:text-slate-300">{t("etaDeadlineHelp")}</p>}
             <div className="inline-flex items-center gap-1.5">
-              <span>{t("adults")}:</span>
+              <label htmlFor="plan-adults">{t("adults")}:</label>
               <input
                 type="number"
+                id="plan-adults" max={20}
                 min={0}
                 value={adults}
                 onChange={(e) => setAdults(Number(e.target.value))}
                 className="w-12 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
               />
-              <span>{t("children")}:</span>
+              <label htmlFor="plan-children">{t("children")}:</label>
               <input
                 type="number"
+                id="plan-children" max={15}
                 min={0}
                 value={children}
                 onChange={(e) => setChildren(Number(e.target.value))}
                 className="w-12 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
               />
-              <span>{t("seniors")}:</span>
+              <label htmlFor="plan-seniors">{t("seniors")}:</label>
               <input
                 type="number"
+                id="plan-seniors" max={15}
                 min={0}
                 value={seniors}
                 onChange={(e) => setSeniors(Number(e.target.value))}
@@ -689,6 +706,9 @@ function PlannerInner() {
           {searchError && <p role="alert" className="rounded-lg bg-red-50 dark:bg-red-950 px-3 py-2 text-sm text-red-900 dark:text-red-200">{searchError}</p>}
           </fieldset>
         </form>
+        {loading && <p role="status" className="cos-card px-4 py-3 text-sm">Finding journey options. The first search may take longer while the server starts.</p>}
+        {comparedJourneys.length >= 2 && <button type="button" onClick={() => setShowCompare(true)}
+          className="cos-btn-primary w-full px-4 py-2 text-sm md:hidden">Compare {comparedJourneys.length} journeys</button>}
 
         {resultCoverage && (
           <div className="cos-card px-4 py-3 space-y-1">
@@ -715,11 +735,13 @@ function PlannerInner() {
               <CloudSun className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold text-blue-900 dark:text-blue-200">
-                  {weather.city} Weather:{" "}
+                  {weather.city} current weather:{" "}
                   {weather.temperatureC !== null ? `${weather.temperatureC}°C • ` : ""}
                   {weather.condition}
                 </p>
                 <p className="text-blue-800/80 dark:text-blue-300">{weather.advisory}</p>
+                {weather.source === "unavailable" && <a className="text-blue-800 underline dark:text-blue-300"
+                  href="https://mausam.imd.gov.in/" target="_blank" rel="noopener noreferrer">Open IMD weather forecast</a>}
               </div>
             </div>
           )}
@@ -766,7 +788,7 @@ function PlannerInner() {
 
         {/* Main Split Layout: Journey Cards + Map */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 space-y-4">
+          <div className="min-w-0 lg:col-span-7 space-y-4">
             {reviewJourney && <JourneyAvailability key={reviewJourney.availabilityToken}
               journey={reviewJourney} currency={currency} backup={backup} onReviewBackup={(option) => {
                 setSelectedId(option.id); setReviewJourney(option);
@@ -947,7 +969,7 @@ function PlannerInner() {
           </div>
 
           {/* Right Map + Segment Details */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className="min-w-0 lg:col-span-5 space-y-4">
             <div className="lg:sticky lg:top-20 space-y-4">
               <JourneyMap
                 segments={selectedJourney?.segments || []}
@@ -994,27 +1016,26 @@ function PlannerInner() {
             </div>
           </div>
         </div>
-      </div>
+      </main>
 
       {/* Side-by-Side Comparison Modal */}
-      {showCompare && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Side-by-Side Journey Comparison"
-          className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowCompare(false)}
+        <dialog
+          ref={compareDialog}
+          aria-labelledby="journey-comparison-title"
+          onClose={() => setShowCompare(false)}
+          className="m-auto max-h-[90vh] w-11/12 max-w-5xl overflow-y-auto rounded-[28px] bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100 backdrop:bg-slate-950/60"
         >
           <div
-            className="w-full max-w-5xl rounded-[28px] cos-glass shadow-cos-float p-6 overflow-x-auto space-y-4"
-            onClick={(e) => e.stopPropagation()}
+            className="p-4 sm:p-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base">Side-by-Side Journey Comparison</h2>
-              <button onClick={() => setShowCompare(false)}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="journey-comparison-title" className="font-bold text-base">Journey comparison</h2>
+              <button type="button" aria-label="Close journey comparison" onClick={() => setShowCompare(false)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800">
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800">
@@ -1055,9 +1076,9 @@ function PlannerInner() {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
-        </div>
-      )}
+        </dialog>
 
     </div>
   );

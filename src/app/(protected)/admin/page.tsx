@@ -2,6 +2,7 @@
 import { AdminProviderMatrix } from "@/components/AdminProviderMatrix";
 import { AdminRideApiCheck } from "@/components/AdminRideApiCheck";
 import { AdminStorageCheck } from "@/components/AdminStorageCheck";
+import { useUiFeedback } from "@/components/UiFeedback";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -124,6 +125,7 @@ type AdminTab =
   | "audit";
 
 export default function AdminPage() {
+  const { notify } = useUiFeedback();
   const [tab, setTab] = useState<AdminTab>("analytics");
   const [analytics, setAnalytics] = useState<AnalyticsPayload | null>(null);
   const [partners, setPartners] = useState<PartnerRow[]>([]);
@@ -873,20 +875,25 @@ export default function AdminPage() {
                       </p>
                       {b.disruptionAlert && <p className="text-amber-700 mt-0.5">{b.disruptionAlert}</p>}
                     </div>
-                    <button
+                    {b.disruptionAlert && <button
                       type="button"
                       onClick={async () => {
-                        await fetch("/api/admin/recovery", {
+                        const response = await fetch("/api/admin/recovery", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({ bookingId: b.id, action: "mark_resolved" }),
                         });
+                        if (!response.ok) {
+                          const result = await response.json().catch(() => null);
+                          notify(result?.error || "Could not clear the disruption alert.", "error");
+                          return;
+                        }
                         loadAdmin();
                       }}
                       className="cos-btn-primary px-3 py-1.5 text-xs"
                     >
-                      Mark Resolved
-                    </button>
+                      Clear disruption alert
+                    </button>}
                   </div>
                 ))}
               </div>

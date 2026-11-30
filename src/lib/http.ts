@@ -38,6 +38,12 @@ export async function readJsonBody(
   }
 }
 
+export async function readTextBody(req: Request, maxBytes = 1024 * 1024) {
+  const body = await readRequestBody(req, maxBytes);
+  if (body.error) return { data: null, error: body.error };
+  return { data: new TextDecoder().decode(body.bytes), error: null };
+}
+
 export async function parseMultipartFormData(
   req: Request,
   maxBytes: number

@@ -7,3 +7,5 @@ uploads/
 *.log
 *.tsbuildinfo
 travel-one-render-source.zip
+playwright-report/
+test-results/

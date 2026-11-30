@@ -67,6 +67,7 @@ export default function DocumentsPage() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Ticket / Boarding Pass");
   const [accessScope, setAccessScope] = useState("private");
+  const [sharingEnabled, setSharingEnabled] = useState(false);
   const [tripId, setTripId] = useState("");
   const [notesText, setNotesText] = useState("");
   const [autoOcr, setAutoOcr] = useState(true);
@@ -74,7 +75,11 @@ export default function DocumentsPage() {
   const loadData = async () => {
     const params = q ? `?q=${encodeURIComponent(q)}` : "";
     const [dRes, tRes] = await Promise.all([fetch(`/api/documents${params}`), fetch("/api/trips")]);
-    if (dRes.ok) setDocs((await dRes.json()).documents || []);
+    if (dRes.ok) {
+      const result = await dRes.json();
+      setDocs(result.documents || []);
+      setSharingEnabled(result.sharingEnabled === true);
+    }
     if (tRes.ok) setTrips((await tRes.json()).trips || []);
   };
 
@@ -96,7 +101,7 @@ export default function DocumentsPage() {
       fd.append("file", file);
       fd.append("title", title || file.name);
       fd.append("category", category);
-      fd.append("accessScope", accessScope);
+      fd.append("accessScope", sharingEnabled ? accessScope : "private");
       fd.append("autoOcr", String(autoOcr));
       if (tripId) fd.append("tripId", tripId);
       if (notesText) fd.append("notesText", notesText);
@@ -259,15 +264,16 @@ export default function DocumentsPage() {
             <option value="ID Proof">ID Proof</option>
           </select>
 
-          <select
+          {sharingEnabled && <select
+            aria-label="Document sharing"
             value={accessScope}
             onChange={(e) => setAccessScope(e.target.value)}
             className="px-3 py-2 cos-input text-sm"
           >
-            <option value="private">Private (Only Me)</option>
+            <option value="private">Private</option>
             <option value="department">Department Shared</option>
             <option value="organization">Organization Wide</option>
-          </select>
+          </select>}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

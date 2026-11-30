@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { parseJsonBody } from "@/lib/http";
+import { newPasswordSchema } from "@/lib/password-policy";
 
 const profilePatchSchema = z.object({
   fullName: z.string().min(2).max(120).optional(),
@@ -14,8 +15,8 @@ const profilePatchSchema = z.object({
   seatPreference: z.string().max(40).optional().nullable(),
   mealPreference: z.string().max(40).optional().nullable(),
   preferredLang: z.enum(["en", "hi", "gu"]).optional(),
-  currentPassword: z.string().optional(),
-  newPassword: z.string().min(8).optional(),
+  currentPassword: z.string().max(128).optional(),
+  newPassword: newPasswordSchema.optional(),
 });
 
 export async function GET() {
@@ -54,8 +55,12 @@ export async function PATCH(req: Request) {
   const updateData: Record<string, unknown> = {};
   if (d.fullName !== undefined) updateData.fullName = d.fullName;
   if (d.phone !== undefined) {
-    if (d.phone && d.phone.trim()) {
-      const norm = normalizePhone(d.phone);
+    const current = await prisma.user.findUnique({ where: { id: user.id }, select: { phone: true, authProvider: true } });
+    const norm = d.phone?.trim() ? normalizePhone(d.phone) : null;
+    if (current?.authProvider === "mobile_otp" && norm !== current.phone) {
+      return NextResponse.json({ error: "Your sign-in number can only be changed through a verified recovery process." }, { status: 400 });
+    }
+    if (norm) {
       if (!isValidNormalizedPhone(norm)) {
         return NextResponse.json({ error: "Enter a valid 10-digit mobile number." }, { status: 400 });
       }
@@ -97,9 +102,14 @@ export async function PATCH(req: Request) {
     if (dbUser.googleId) updateData.authProvider = "hybrid";
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: updateData,
+  await prisma.$transaction(async tx => {
+    await tx.user.update({ where: { id: user.id }, data: updateData });
+    if (d.newPassword) {
+      await tx.userSession.updateMany({
+        where: { userId: user.id, revokedAt: null, ...(user.sessionId ? { id: { not: user.sessionId } } : {}) },
+        data: { revokedAt: new Date() },
+      });
+    }
   });
 
   await logAudit({

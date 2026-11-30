@@ -126,8 +126,6 @@ export function enrichItinerary(option: CompleteJourneyOption): EnrichedItinerar
     const modeInfo = resolveSegmentBookingMode(seg);
     const avail = resolveAvailabilityIndicator({
       dataSource: seg.dataSource,
-      seatsAvailable: seg.availability === "limited" ? 3 : 12,
-      isLiveApi: seg.dataSource === "partner_db",
     });
     return {
       segmentOrder: seg.segmentOrder,
@@ -357,9 +355,9 @@ export async function runMultimodalSearchPipeline(params: {
   );
   pushStage(
     "provider_enquiry",
-    "Checking connected transportation providers",
-    liveCount > 0 ? "completed" : "partial",
-    `${liveCount} live provider(s) active; ${unconfiguredCount} provider(s) require commercial credentials and are flagged transparently.`
+    "Reading provider connection status",
+    "completed",
+    `${unconfiguredCount} provider(s) are unconfigured. Availability must be checked with the relevant operator.`
   );
 
   const planned = planMultimodalJourneysDetailed(

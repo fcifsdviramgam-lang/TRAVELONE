@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
+import { getCurrentUser, hasPermission } from "@/lib/auth";
+import { documentReadFilter } from "@/lib/document-access";
 import { assertModuleEnabled } from "@/lib/module-guard";
 import { readUploadedFile } from "@/lib/storage";
 
@@ -18,22 +19,12 @@ export async function GET(
   }
 
   const { id } = await params;
-  const doc = await prisma.document.findUnique({
-    where: { id },
+  const doc = await prisma.document.findFirst({
+    where: { id, deletedAt: null, ...documentReadFilter(user) },
     include: { versions: true },
   });
-  if (!doc || doc.deletedAt) {
+  if (!doc) {
     return NextResponse.json({ error: "Document not found" }, { status: 404 });
-  }
-
-  const allowed =
-    isElevatedRole(user.role) ||
-    doc.ownerId === user.id ||
-    doc.accessScope === "organization" ||
-    (doc.accessScope === "department" && doc.department === user.department);
-
-  if (!allowed) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const versionParam = new URL(req.url).searchParams.get("version");
@@ -52,11 +43,13 @@ export async function GET(
 
   try {
     const buf = await readUploadedFile(targetKey);
-    const safeFileName = targetFileName.replace(/["\r\n]/g, "");
+    const safeFileName = encodeURIComponent(targetFileName.toWellFormed()).replace(/['()*]/g,
+      char => "%" + char.charCodeAt(0).toString(16).toUpperCase());
     return new NextResponse(new Uint8Array(buf), {
       headers: {
         "Content-Type": doc.mimeType || "application/octet-stream",
-        "Content-Disposition": `attachment; filename="${safeFileName}"`,
+        "Content-Disposition": `attachment; filename*=UTF-8''${safeFileName}`,
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });

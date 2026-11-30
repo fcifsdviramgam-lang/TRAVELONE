@@ -29,6 +29,7 @@ import { useUiFeedback } from "@/components/UiFeedback";
 import { formatINR } from "@/lib/format";
 import { TRANSPORT_MODES, type CompleteJourneyOption } from "@/lib/providers/types";
 import type { AnalyzedTravelRequirements } from "@/lib/ai/requirement-analyzer";
+import { indiaDate } from "@/lib/routing/india-time";
 
 // The server disables demo transactions in production. Keep its UI in sync.
 const demoCheckoutEnabled = process.env.NODE_ENV !== "production";
@@ -92,12 +93,13 @@ export default function AutonomousBookingPage() {
   const [pickupAddress, setPickupAddress] = useState("Ahmedabad, Gujarat");
   const [destinationAddress, setDestinationAddress] = useState("Mumbai, Maharashtra");
   const [departureDate, setDepartureDate] = useState(
-    new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
+    indiaDate(new Date(), 1)
   );
   const [departureTime, setDepartureTime] = useState("07:00");
   const [expectedArrivalTime, setExpectedArrivalTime] = useState("");
   const [sandboxScenario, setSandboxScenario] = useState<"normal" | "fare_jump" | "sold_out" | "timeout_recover" | "partial_fail">("normal");
   const [tripType, setTripType] = useState<"one_way" | "round_trip">("one_way");
+  const [returnDate, setReturnDate] = useState(indiaDate(new Date(), 3));
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
   const [seniors, setSeniors] = useState(0);
@@ -168,7 +170,15 @@ export default function AutonomousBookingPage() {
       const res = await fetch("/api/ai/trip/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: rawPrompt }),
+        body: JSON.stringify({
+          prompt: rawPrompt,
+          previous: analyzed ? {
+            ...analyzed, pickupAddress, destinationAddress, departureDate, departureTime,
+            expectedArrivalTime: expectedArrivalTime || null, tripType, returnDate: tripType === "round_trip" ? returnDate : null,
+            adults, children, seniors, maxBudgetInr: maxBudgetInr ? Number(maxBudgetInr) : null,
+            luggage, accessibleOnly, refundableOnly,
+          } : undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -179,10 +189,11 @@ export default function AutonomousBookingPage() {
       setAnalyzed(r);
       if (r.pickupAddress) setPickupAddress(r.pickupAddress);
       if (r.destinationAddress) setDestinationAddress(r.destinationAddress);
-      setDepartureDate(r.departureDate);
+      if (!r.missingEssentialFields.includes("departureDate")) setDepartureDate(r.departureDate);
       setDepartureTime(r.departureTime);
-      if (r.expectedArrivalTime) setExpectedArrivalTime(r.expectedArrivalTime);
+      setExpectedArrivalTime(r.expectedArrivalTime || "");
       setTripType(r.tripType);
+      if (r.returnDate) setReturnDate(r.returnDate);
       setAdults(r.adults);
       setChildren(r.children);
       setSeniors(r.seniors);
@@ -190,7 +201,9 @@ export default function AutonomousBookingPage() {
       setLuggage(r.luggage);
       setAccessibleOnly(r.accessibleOnly);
       setRefundableOnly(r.refundableOnly);
-      notify("AI extracted structured search requirements.", "success");
+      notify("Trip details updated.", "success");
+    } catch {
+      notify("Trip analysis is temporarily unavailable. You can still edit the search fields.", "error");
     } finally {
       setLoadingMessage("");
     }
@@ -212,6 +225,7 @@ export default function AutonomousBookingPage() {
           departureDate,
           departureTime,
           expectedArrivalTime: expectedArrivalTime || undefined,
+          returnDate: tripType === "round_trip" ? returnDate : undefined,
           adults,
           children,
           seniors,
@@ -219,6 +233,11 @@ export default function AutonomousBookingPage() {
           luggage,
           accessibleOnly,
           refundableOnly,
+          preferredModes: analyzed?.preferredModes,
+          avoidModes: analyzed?.avoidModes,
+          maxWalkKm: analyzed?.maxWalkKm,
+          maxTransfers: analyzed?.maxTransfers,
+          preferredClass: analyzed?.preferredClass,
         }),
       });
       const data = await res.json();
@@ -565,7 +584,7 @@ export default function AutonomousBookingPage() {
       </div>
 
       {loadingMessage && (
-        <div className="cos-glass rounded-2xl p-4 flex items-center gap-3 text-sm font-semibold text-[#0066FF]">
+        <div role="status" className="cos-glass rounded-2xl p-4 flex items-center gap-3 text-sm font-semibold text-[#0066FF]">
           <Loader2 className="w-5 h-5 animate-spin shrink-0" />
           <span>{loadingMessage}</span>
         </div>
@@ -575,11 +594,13 @@ export default function AutonomousBookingPage() {
       {stage === "requirements" && (
         <div className="space-y-5">
           <div className="cos-glass rounded-[26px] p-5 space-y-3">
-            <label className="block text-xs font-bold text-[#0066FF] uppercase tracking-wide">
+            <label htmlFor="trip-request-text" className="block text-xs font-bold text-[#0066FF] uppercase tracking-wide">
               Describe Your Trip in Plain Language (TravelOne AI)
             </label>
             <textarea
+              id="trip-request-text"
               rows={2}
+              maxLength={2000}
               value={rawPrompt}
               onChange={(e) => setRawPrompt(e.target.value)}
               placeholder="e.g., I want to travel from my home in Ahmedabad to a hotel in Mumbai tomorrow morning. My budget is ₹5,000. Prefer AC and minimum waiting."
@@ -587,14 +608,15 @@ export default function AutonomousBookingPage() {
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-slate-500">
-                AI converts your text into structured parameters without inventing schedules or fares.
+                {analyzed ? "Ask for changes to this trip, or enter a new pickup and destination." : "Enter a destination, departure time and travel preferences."}
               </p>
               <button
                 type="button"
                 onClick={handleAnalyzePrompt}
+                disabled={Boolean(loadingMessage) || rawPrompt.trim().length < 3}
                 className="cos-btn-secondary px-4 py-2 text-xs text-[#0066FF]"
               >
-                <Sparkles className="w-3.5 h-3.5" /> Analyze with AI
+                <Sparkles className="w-3.5 h-3.5" /> {analyzed ? "Update trip details" : "Analyze trip"}
               </button>
             </div>
             {analyzed && (
@@ -654,6 +676,11 @@ export default function AutonomousBookingPage() {
                   className="cos-input w-full px-3 py-2"
                 />
               </div>
+              {tripType === "round_trip" && <label className="block font-semibold">
+                Return date
+                <input type="date" className="cos-input mt-1 w-full px-3 py-2" required min={departureDate}
+                  value={returnDate} onChange={event => setReturnDate(event.target.value)} />
+              </label>}
               <div>
                 <label className="block font-semibold mb-1">Adults</label>
                 <input

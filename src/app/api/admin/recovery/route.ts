@@ -102,30 +102,39 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
 
   const { bookingId, action, note } = parsed.data;
-  const nextLifecycle =
-    action === "mark_resolved"
-      ? "BOOKING_CONFIRMED"
-      : action === "mark_completed"
-      ? "TRIP_COMPLETED"
-      : "RECOVERY_REQUIRED";
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId }, select: { status: true, lifecycleState: true, disruptionAlert: true },
+  });
+  if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+  const active = ["confirmed", "active"].includes(booking.status);
+  if ((action === "mark_completed" && !active) ||
+      (action === "mark_resolved" && !booking.disruptionAlert) ||
+      (action === "escalate_recovery" && ["completed", "cancelled", "refunded"].includes(booking.status))) {
+    return NextResponse.json({ error: "This action is unavailable in the current booking state." }, { status: 409 });
+  }
+  const nextLifecycle = action === "mark_completed" ? "TRIP_COMPLETED"
+    : action === "escalate_recovery" ? "RECOVERY_REQUIRED" : booking.lifecycleState;
 
-  await prisma.$transaction([
-    prisma.booking.update({
-      where: { id: bookingId },
+  const applied = await prisma.$transaction(async tx => {
+    const result = await tx.booking.updateMany({
+      where: { id: bookingId, status: booking.status, lifecycleState: booking.lifecycleState, disruptionAlert: booking.disruptionAlert },
       data: {
         lifecycleState: nextLifecycle,
         ...(action === "mark_completed" ? { status: "completed" } : {}),
         ...(action === "mark_resolved" ? { disruptionAlert: null } : {}),
       },
-    }),
-    prisma.bookingEvent.create({
+    });
+    if (!result.count) return false;
+    await tx.bookingEvent.create({
       data: {
         bookingId,
         lifecycleState: nextLifecycle,
         stageMessage: `Admin ${user.fullName}: ${action.replace("_", " ")}${note ? ` — ${note}` : ""}`,
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+  if (!applied) return NextResponse.json({ error: "The booking changed. Refresh before retrying." }, { status: 409 });
 
   await logAudit({
     actorId: user.id,

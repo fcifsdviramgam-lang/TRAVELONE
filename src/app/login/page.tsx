@@ -10,6 +10,7 @@ const OAUTH_ERROR_MAP: Record<string, string> = {
   google_not_configured: "Google Sign-In is not configured on the server yet.",
   google_oauth_failed: "Google Sign-In failed or was cancelled. Please try again.",
   google_unverified: "Your Google account email must be verified to sign in.",
+  google_account_exists: "An account already uses this email. Sign in with your password or request a password reset.",
   account_disabled: "This account has been disabled by an administrator.",
 };
 

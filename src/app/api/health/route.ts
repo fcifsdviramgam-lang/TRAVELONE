@@ -17,8 +17,8 @@ export async function GET() {
       providers,
       timestamp: new Date().toISOString(),
     });
-  } catch (err) {
-    console.error("Health check failed:", err);
+  } catch {
+    console.error("Health check failed: database unavailable.");
     return NextResponse.json(
       { status: "error", database: "disconnected" },
       { status: 503 }

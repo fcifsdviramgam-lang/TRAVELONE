@@ -37,6 +37,7 @@ const mockPrisma = {
   webhookEvent: {
     findUnique: vi.fn(),
     create: vi.fn(),
+    createMany: vi.fn(),
   },
   bookingEvent: {
     create: vi.fn(),
@@ -265,7 +266,7 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     const rawBody = JSON.stringify({
       id: "evt_stripe_001",
       type: "payment_intent.succeeded",
-      data: { object: { id: "pi_12345" } },
+      data: { object: { id: "pi_12345", currency: "inr", amount_received: 400000 } },
     });
     const ts = Math.floor(Date.now() / 1000);
     const sig = crypto
@@ -278,10 +279,11 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     expect(verifyStripeWebhookSignature(rawBody, `t=${ts},v1=${"00".repeat(32)}`, secret)).toBe(false);
 
     // First delivery -> creates WebhookEvent
-    mockPrisma.webhookEvent.findUnique.mockResolvedValueOnce(null);
-    mockPrisma.paymentOrder.findMany.mockResolvedValueOnce([
-      { id: "po-1", tripRequestId: "tr-1" },
-    ]);
+    mockPrisma.webhookEvent.createMany.mockResolvedValueOnce({ count: 1 });
+    mockPrisma.paymentOrder.findUnique.mockResolvedValueOnce(
+      { id: "po-1", tripRequestId: "tr-1", gateway: "stripe", amountInr: 4000 }
+    );
+    mockPrisma.paymentOrder.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const { POST } = await import("@/app/api/payments/webhook/route");
     const req1 = new Request("http://localhost/api/payments/webhook", {
@@ -292,9 +294,13 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
     const res1 = await POST(req1);
     expect(res1.status).toBe(200);
     expect((await res1.json()).duplicateIgnored).toBe(false);
+    expect(mockPrisma.paymentOrder.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "po-1", status: { in: ["created", "authorized", "failed"] } },
+      data: expect.objectContaining({ status: "verified" }),
+    }));
 
     // Replay -> ignored via WebhookEvent table
-    mockPrisma.webhookEvent.findUnique.mockResolvedValueOnce({ id: "we-1" });
+    mockPrisma.webhookEvent.createMany.mockResolvedValueOnce({ count: 0 });
     const req2 = new Request("http://localhost/api/payments/webhook", {
       method: "POST",
       headers: { "stripe-signature": header },
