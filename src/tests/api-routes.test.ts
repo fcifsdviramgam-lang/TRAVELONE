@@ -67,8 +67,9 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
   });
 
   it("fails production checkout closed before creating a payment order", async () => {
-    const originalNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    const env = process.env as Record<string, string | undefined>;
+    const originalNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = "production";
     try {
       const { getCurrentUser } = await import("@/lib/auth");
       vi.mocked(getCurrentUser).mockResolvedValue({
@@ -84,8 +85,8 @@ describe("TravelOne v16 HTTP Route Handler Security & Logic Tests", () => {
       expect((await response.json()).error).toMatch(/No payment was taken/);
       expect(mockPrisma.paymentOrder.findUnique).not.toHaveBeenCalled();
     } finally {
-      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = originalNodeEnv;
+      if (originalNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = originalNodeEnv;
     }
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseTripBrief } from "@/lib/routing/trip-brief";
 import { backupFor, connectionsFor } from "@/lib/routing/connection-review";
-import { trackerLegLabel } from "@/lib/booking/availability-display";
+import { formatAvailabilityCheckedAt, trackerLegLabel } from "@/lib/booking/availability-display";
 import { POST } from "@/app/api/journeys/search/route";
 import type { CompleteJourneyOption, JourneySegment } from "@/lib/providers/types";
 
@@ -63,6 +63,11 @@ const make = (id: string, segments: JourneySegment[], to = "Mumbai") =>
   ({ id, segments, originLabel: "Ahmedabad", destinationLabel: to, totalFareInr: 1000 }) as CompleteJourneyOption;
 
 describe("transfer warnings and honest booking status", () => {
+  it("shows availability-check timestamps in India time and handles invalid responses", () => {
+    expect(formatAvailabilityCheckedAt("2026-11-30T09:02:03.672Z")).toBe("30 Nov 2026, 2:32 pm IST");
+    expect(formatAvailabilityCheckedAt("not-a-timestamp")).toBeNull();
+  });
+
   it("measures the real timestamp gap, flags cross-station transfers, and offers only eligible alternatives", () => {
     const original = make("tight", [first, next]);
     const direct = make("direct", [first]);

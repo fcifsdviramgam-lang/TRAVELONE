@@ -6,31 +6,37 @@ import { connectionsFor } from "@/lib/routing/connection-review";
 import { formatMoney, type CurrencyCode } from "@/lib/currency";
 import SaveJourneyOnDevice from "./SaveJourneyOnDevice";
 import { RideProviderHandoff } from "./RideProviderHandoff";
-import { availabilityText, type LegStatus } from "@/lib/booking/availability-display";
+import { availabilityText, formatAvailabilityCheckedAt, type LegStatus } from "@/lib/booking/availability-display";
 import { TRANSPORT_MODES, type CompleteJourneyOption } from "@/lib/providers/types";
 import { formatProposedPickupIST, rideProvidersFor } from "@/lib/providers/ride-handoff";
 
 type Check = { status: LegStatus; order: number };
+type AvailabilityResponse = { checkedAt?: string; legs: Check[] };
 
 export default function JourneyAvailability({ journey, onClose, backup, onReviewBackup, currency }: {
   journey: CompleteJourneyOption; onClose: () => void; currency: CurrencyCode;
   backup?: CompleteJourneyOption; onReviewBackup: (option: CompleteJourneyOption) => void;
 }) {
   const [results, setResults] = useState<Check[] | null>(null);
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   const connections = connectionsFor(journey.segments);
 
   useEffect(() => {
     const abort = new AbortController();
-    setResults(null); setError("");
+    setResults(null); setCheckedAt(null); setError("");
     fetch("/api/journeys/availability", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: abort.signal,
       body: JSON.stringify({ token: journey.availabilityToken, passengers: journey.availabilityPassengers, legs: journey.segments }),
     }).then(async res => {
       const data = await res.json();
       if (abort.signal.aborted) return;
-      if (res.ok) setResults(data.legs);
+      if (res.ok) {
+        const result = data as AvailabilityResponse;
+        setResults(result.legs);
+        setCheckedAt(result.checkedAt || null);
+      }
       else setError(data.error || "Could not check this journey. No bookings have been made.");
     }).catch(() => {
       if (!abort.signal.aborted) setError("Could not connect. No bookings have been made.");
@@ -57,6 +63,9 @@ export default function JourneyAvailability({ journey, onClose, backup, onReview
       {error && <button className="text-xs underline" type="button" onClick={() => retry(attempt + 1)}>Try again</button>}
       {results && (
         <>
+          <p className="text-xs text-slate-500 dark:text-slate-400" aria-label="Availability check time">
+            Checked {checkedAt ? formatAvailabilityCheckedAt(checkedAt) || "time unavailable" : "time unavailable"}
+          </p>
           {results.some(r => r.status !== "no_reservation") && <p className="text-xs rounded-lg bg-amber-50 dark:bg-slate-800 p-2">
             TravelOne can’t book this journey for you yet. The provider links below are for checking and booking individual legs.
           </p>}

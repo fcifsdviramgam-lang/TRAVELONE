@@ -66,7 +66,9 @@ describe("door-to-door journey planning", () => {
       token: option.availabilityToken, passengers: option.availabilityPassengers, legs: option.segments,
     }));
     expect(checked.status).toBe(200);
-    expect((await checked.json()).legs.some((leg: { status: string }) => leg.status === "external_check")).toBe(true);
+    const availabilityResult = await checked.json();
+    expect(Date.parse(availabilityResult.checkedAt)).not.toBeNaN();
+    expect(availabilityResult.legs.some((leg: { status: string }) => leg.status === "external_check")).toBe(true);
   });
 
   it("rejects missing or identical doors before querying inventory; city estimates remain opt-in", async () => {

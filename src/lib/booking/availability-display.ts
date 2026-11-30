@@ -11,6 +11,18 @@ export const availabilityText: Record<LegStatus, string> = {
   departed: "Estimated departure time has passed",
 };
 
+/** Format the server's availability timestamp in the traveller's expected India time zone. */
+export function formatAvailabilityCheckedAt(value: string | Date): string | null {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const formatted = new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+  return `${formatted} IST`;
+}
+
 /** Stored demo references and partner inventory records are not provider-issued tickets. */
 export function trackerLegLabel(leg: { status: string; dataSource: string; providerBookingRef?: string | null }) {
   if (["failed", "cancelled"].includes(leg.status)) return leg.status;
