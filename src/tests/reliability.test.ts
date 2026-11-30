@@ -93,4 +93,13 @@ describe("production safety and AI reliability", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ current: {} })));
     expect(await fetchDestinationWeather("Ahmedabad", 23, 72)).toMatchObject({ source: "unavailable" });
   });
+
+  it("keeps the non-commercial weather feed out of production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("TRAVELONE_WEATHER_DISABLED", "false");
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    expect(await fetchDestinationWeather("Ahmedabad", 23, 72)).toMatchObject({ source: "unavailable" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });

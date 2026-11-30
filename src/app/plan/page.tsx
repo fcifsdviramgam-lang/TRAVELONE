@@ -740,6 +740,8 @@ function PlannerInner() {
                   {weather.condition}
                 </p>
                 <p className="text-blue-800/80 dark:text-blue-300">{weather.advisory}</p>
+                {weather.source === "unavailable" && <a className="text-blue-800 underline dark:text-blue-300"
+                  href="https://mausam.imd.gov.in/" target="_blank" rel="noopener noreferrer">Open IMD weather forecast</a>}
               </div>
             </div>
           )}

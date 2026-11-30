@@ -11,7 +11,7 @@ test("planner searches estimates, compares routes and closes the dialog", async 
   const compareOptions = page.getByRole("checkbox", { name: /^Compare/ });
   await compareOptions.nth(0).check();
   await compareOptions.nth(1).check();
-  await page.getByRole("button", { name: /Compare.*(?:journeys|2\/4)/ }).click();
+  await page.getByRole("button", { name: /^Compare (?:2 journeys|\(2\/4\))$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Journey comparison" });
   await expect(dialog.getByRole("table")).toBeVisible();
   await dialog.getByRole("button", { name: "Close journey comparison" }).click();

@@ -61,9 +61,10 @@ export async function fetchDestinationWeather(
 ): Promise<WeatherAdvisory> {
   const unavailable: WeatherAdvisory = {
     city, temperatureC: null, condition: "Weather unavailable",
-    advisory: "Check a local weather forecast before departure.", extraBufferMin: 0, source: "unavailable",
+    advisory: "Check the India Meteorological Department forecast before departure.", extraBufferMin: 0, source: "unavailable",
   };
-  if (process.env.TRAVELONE_WEATHER_DISABLED === "true") return unavailable;
+  // The public Open-Meteo API is licensed for non-commercial use.
+  if (process.env.NODE_ENV === "production" || process.env.TRAVELONE_WEATHER_DISABLED === "true") return unavailable;
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,weather_code&timezone=Asia%2FKolkata`;
     const res = await fetch(url, { signal: AbortSignal.timeout(3500), next: { revalidate: 1800 } });
