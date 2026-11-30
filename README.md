@@ -25,3 +25,5 @@ npm run build             # Confirms production Next.js + Prisma build
 ```
 
 Ride provider sandbox setup: [Uber, Ola, and Rapido integration notes](docs/ride-provider-apis.md).
+
+Production startup (`npm run start:prod`, also used by Render) only starts Next.js. For a new empty database, run the setup schema step above before the first deploy. For a planned schema change to an existing database, review and apply the change separately after taking a backup; ordinary application starts and restarts must not change the schema.
