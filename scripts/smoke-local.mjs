@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { authenticator } from "otplib";
+import { createHash } from "node:crypto";
 
 const base = new URL(process.env.AUDIT_URL || "http://127.0.0.1:3108");
 assert(base.protocol === "http:" && base.hostname === "127.0.0.1", "Use a throwaway loopback server.");
@@ -26,8 +27,8 @@ const syntheticId = "00000000-0000-4000-8000-000000000000";
 let tripId, expenseId, ticketId, quote;
 async function req(path, options = {}) {
   assert(path.startsWith("/") && !path.startsWith("//"));
-  const { method = "GET", data, status = 200, as = guest, html = false } = options;
-  const headers = { ...(as.cookie ? { cookie: as.cookie } : {}), ...(data === undefined ? {} : { "content-type": "application/json" }) };
+  const { method = "GET", data, status = 200, as = guest, html = false, extraHeaders = {} } = options;
+  const headers = { ...(as.cookie ? { cookie: as.cookie } : {}), ...(data === undefined ? {} : { "content-type": "application/json" }), ...extraHeaders };
   const res = await fetch(new URL(path, base), { method, headers, redirect: "manual",
     signal: AbortSignal.timeout(25_000), ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
   for (const c of res.headers.getSetCookie()) if (c.startsWith("travel_one_session=")) as.cookie = c.split(";")[0];
@@ -69,6 +70,55 @@ await check("login, session and incorrect password", async () => {
   const {res} = await req("/api/auth/login", {method:"POST", as: employee, data:{email:employee.email,password}});
   employee.cookie = res.headers.getSetCookie()[0].split(";")[0];
   assert.equal((await req("/api/auth/me", {as:employee})).json.user.id, employee.id);
+});
+await check("duplicate registration and public role restrictions", async () => {
+  const email = `local-duplicate-${suffix}@example.test`;
+  const fields = { email, password, fullName: "Duplicate Fixture", role: "super_admin" };
+  const attempts = await Promise.all([
+    req("/api/auth/register", { method: "POST", data: fields, status: [201, 409] }),
+    req("/api/auth/register", { method: "POST", data: fields, status: [201, 409] }),
+  ]);
+  assert.deepEqual(attempts.map(result => result.res.status).sort(), [201, 409]);
+  assert.equal(attempts.find(result => result.res.status === 201).json.user.role, "employee");
+  await req("/api/auth/register", { method: "POST", data: { ...fields, email: "fixture@travelone.local" }, status: 400 });
+});
+await check("parallel sessions are independently issued and session expiry is enforced", async () => {
+  const second = {};
+  const third = {};
+  const signIn = as => req("/api/auth/login", {
+    method: "POST", data: { email: employee.email, password }, as,
+  });
+  await Promise.all([signIn(second), signIn(third)]);
+  assert.notEqual(second.cookie, third.cookie);
+  await db.userSession.update({
+    where: { tokenHash: createHash("sha256").update(second.cookie.split("=")[1]).digest("hex") },
+    data: { expiresAt: new Date(Date.now() - 60_000) },
+  });
+  await req("/api/profile", { as: second, status: 401 });
+  await req("/api/profile", { as: third });
+});
+await check("browser mutations require the same origin", async () => {
+  const data = { fullName: "QA Fixture" };
+  await req("/api/profile", { method: "PATCH", as: employee, data, status: 403, extraHeaders: {
+    origin: "https://example.test",
+  } });
+  await req("/api/profile", { method: "PATCH", as: employee, data, extraHeaders: { origin: base.origin } });
+});
+await check("password-reset tokens are single-use and revoke older sessions", async () => {
+  const account = {};
+  await signUp("reset", account);
+  const raw = createHash("sha256").update(randomUUID()).digest("hex");
+  await db.user.update({ where: { id: account.id }, data: {
+    resetTokenHash: createHash("sha256").update(raw).digest("hex"),
+    resetTokenExpiry: new Date(Date.now() + 120_000),
+  } });
+  const data = { token: raw, newPassword: "isolated-new-password-43" };
+  const results = await Promise.all(Array.from({ length: 2 }, () =>
+    req("/api/auth/reset-password", { method: "POST", data, status: [200, 400] })));
+  assert.deepEqual(results.map(result => result.res.status).sort(), [200, 400]);
+  await req("/api/profile", { as: account, status: 401 });
+  await req("/api/auth/login", { method: "POST", as: account, data: { email: account.email, password: data.newPassword } });
+  await req("/api/profile", { as: account });
 });
 for (const path of accountPages) await check(`signed-in page ${path}`, async () => {
   if (path === "/admin/flight-pilot") { await req(path, { as: employee, status: [303, 307, 308, 404] }); return; }
@@ -167,6 +217,9 @@ await check("account consent and actual authenticator setup/login/disable", asyn
   await req("/api/auth/2fa/verify-login",{as,method:"POST",data:{
     code:authenticator.generate(setup.secret),challengeToken:r.json.challengeToken,
   }});
+  await req("/api/auth/2fa/verify-login",{method:"POST", status:401, data:{
+    code:authenticator.generate(setup.secret),challengeToken:r.json.challengeToken,
+  }});
   await req("/api/profile",{as});
   await req("/api/auth/2fa/disable",{as,method:"POST",data:{password}});
 });
@@ -194,6 +247,55 @@ await check("direct, round-trip, multi-city and exact-pin journey search", async
   assert.equal(exact.journeys[0].segments.at(-1).toName,"BOM T2");
   assert((await req("/api/journeys/search",{method:"POST",status:422,data:{...tripSearch,destination:"Mumbai Airport"}})).json.error.includes("NMI"));
 });
+const journeyCases = [
+  ["Ahmedabad to Mumbai by train", { origin:"Ahmedabad", destination:"Mumbai", preferredModes:["train"] }],
+  ["Ahmedabad to Delhi by flight", { origin:"Ahmedabad", destination:"Delhi", preferredModes:["flight"] }],
+  ["Mehsana to Ahmedabad by public transport", { origin:"Mehsana", destination:"Ahmedabad", preferredModes:["train","govt_bus"], avoidModes:["flight"] }],
+  ["Viramgam to Gandhidham by rail", { origin:"Viramgam", destination:"Gandhidham", preferredModes:["train"] }],
+  ["door-to-door cab, train and metro", { origin:"Ahmedabad", destination:"Mumbai",
+    originPoint:{lat:23.01,lng:72.52}, destinationPoint:{lat:19.11,lng:72.87}, requireDoorPoints:true, preferredModes:["train"] }],
+  ["journey under ₹3,000", { origin:"Ahmedabad", destination:"Mumbai", budgetInr:3000 }],
+  ["family with children and heavy luggage", { origin:"Ahmedabad", destination:"Mumbai", adults:2, children:2, luggage:"heavy" }],
+  ["senior traveler", { origin:"Ahmedabad", destination:"Mumbai", adults:0, seniors:1, maxTransfers:1 }],
+  ["wheelchair-friendly modes, provider confirmation required", { origin:"Ahmedabad", destination:"Mumbai", accessibleOnly:true }],
+  ["overnight journey", { origin:"Ahmedabad", destination:"Mumbai", departureTime:"22:30", preferredModes:["train"] }],
+];
+for (const [name, data] of journeyCases) await check(`planning scenario ${name}`, async () => {
+  const { json } = await req("/api/journeys/search", { method: "POST", data: { ...tripSearch, ...data } });
+  assert(json.journeys.length, "Expected planning alternatives for this scenario.");
+  for (const journey of json.journeys) {
+    assert.equal(journey.availabilityStatus, "unverified");
+    assert(journey.segments.every(leg => leg.availability === "unverified"));
+    for (let i = 1; i < journey.segments.length; i++) {
+      assert(Date.parse(journey.segments[i-1].scheduledArriveAt) <= Date.parse(journey.segments[i].scheduledDepartAt));
+    }
+    if (data.budgetInr) assert(journey.totalFareInr <= data.budgetInr);
+    if (data.accessibleOnly) assert(journey.accessibleFriendly);
+    if (data.luggage === "heavy") assert(journey.luggageCompatible);
+    if (data.maxTransfers) assert(journey.transfersCount <= data.maxTransfers);
+  }
+  if (name === "overnight journey") assert(json.journeys.some(j => j.totalDurationMin > 180));
+  if (name === "door-to-door cab, train and metro") {
+    assert(json.journeys.some(j => j.modesUsed.includes("train") && j.modesUsed.includes("cab") && j.modesUsed.includes("metro")));
+  }
+});
+await check("invalid, past and impossible planning requests are rejected", async () => {
+  for (const data of [
+    { destination:"Unsupported Fixture Place" }, { travelDate:"2000-01-01" },
+    { requiredArrivalTime:"07:59" }, { tripType:"multi_city" },
+    { tripType:"round_trip", returnDate:date, returnTime:"07:30" },
+    { adults:0, children:0, seniors:0 },
+  ]) await req("/api/journeys/search", { method:"POST", status:422, data:{...tripSearch,...data} });
+  await req("/api/journeys/search", { method:"POST",status:400,data:{...tripSearch,preferredModes:["invalid"]} });
+});
+await check("no matching routes and overlapping return journeys produce no misleading alternatives", async () => {
+  const { json } = await req("/api/journeys/search", {method:"POST",data:{...tripSearch,budgetInr:1}});
+  assert.deepEqual(json.journeys, []);
+  const round = await req("/api/journeys/search", {method:"POST",data:{
+    ...tripSearch, tripType:"round_trip", returnDate:date, returnTime:"08:01",
+  }});
+  assert.deepEqual(round.json.journeys, []);
+});
 await check("availability and AI recommendation without paid credentials", async () => {
   assert(quote);
   await req("/api/journeys/availability", {method:"POST", data:{ token:quote.availabilityToken, passengers:quote.availabilityPassengers, legs:quote.segments }});
@@ -219,6 +321,18 @@ await check("AI trip brief and conversation lifecycle", async () => {
   await req("/api/ai/conversations",{as:employee,method:"PATCH",data:{id:conversation.id,title:"Renamed fixture"}});
   await req(`/api/ai/conversations?id=${conversation.id}`,{as:employee,method:"DELETE"});
 });
+await check("document visibility is isolated across personal accounts", async () => {
+  const fixture = await db.document.create({ data: {
+    ownerId: employee.id, title: "Local access-control fixture", fileName: "fixture.pdf",
+    fileSizeBytes: 10, mimeType: "application/pdf", storageKey: "fixture-only",
+    accessScope: "organization",
+  } });
+  const own = await req("/api/documents", { as: employee });
+  const other = await req("/api/documents", { as: reviewer });
+  assert(own.json.documents.some(document => document.id === fixture.id));
+  assert(!other.json.documents.some(document => document.id === fixture.id));
+  await req(`/api/documents/${fixture.id}/download`, { as: reviewer, status: 404 });
+});
 await check("document storage is not writable without production object storage", async () => {
   const headers={cookie:employee.cookie};
   const form=new FormData();
@@ -232,6 +346,20 @@ await check("unconfigured mobile sign-in creates no account or SMS", async () =>
   const response=await req("/api/auth/otp/request",{method:"POST",status:503,data:{phone:"9000000001"}});
   assert.match(response.json.error,/provider is configured/);
   assert.equal(await db.user.count(),before);
+});
+await check("clearing an admin alert preserves booking lifecycle", async () => {
+  const booking = await db.booking.create({ data: {
+    bookingCode: `LOCAL-${suffix}`, userId: employee.id, originAddress: "Ahmedabad", destinationAddress: "Mumbai",
+    subtotalInr: 0, totalPayableInr: 0, status: "partial_failure", lifecycleState: "PARTIALLY_BOOKED",
+    disruptionAlert: "Isolated fixture",
+  } });
+  const data = { bookingId: booking.id, action: "mark_resolved" };
+  await req("/api/admin/recovery", { method: "POST", as: employee, data, status: 403 });
+  await req("/api/admin/recovery", { method: "POST", as: admin, data });
+  const saved = await db.booking.findUnique({ where: { id: booking.id } });
+  assert.equal(saved.lifecycleState, "PARTIALLY_BOOKED");
+  assert.equal(saved.disruptionAlert, null);
+  await req("/api/admin/recovery", { method: "POST", as: admin, data: { ...data, action: "mark_completed" }, status: 409 });
 });
 await check("logout revokes an authenticated session", async () => {
   await req("/api/auth/logout",{method:"POST",as:employee});
