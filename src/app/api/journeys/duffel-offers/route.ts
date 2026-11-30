@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { parseJsonBody } from "@/lib/http";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { resolveHub, findNearestAirportHub } from "@/lib/providers/hubs";
+import { resolveHub, airportForEndpoint, ambiguousMumbaiAirport, INDIAN_HUBS } from "@/lib/providers/hubs";
+import { indiaTimeMs } from "@/lib/routing/india-time";
 import { createDuffelLiveClient, isDuffelLiveToken } from "@/lib/providers/duffel-live";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ const schema = z.object({
   children: z.number().int().min(0).max(15).default(0),
   budgetInr: z.number().min(0).optional(),
   requiredArrivalTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  requiredArrivalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   accessibleOnly: z.boolean().optional(),
   luggage: z.enum(["light", "medium", "heavy"]).default("medium"),
   maxTransfers: z.number().int().min(0).max(6).optional(),
@@ -44,8 +46,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ status: "not_supported", reason: "accessibility", offers: [] });
   }
 
-  const origin = findNearestAirportHub(resolveHub(input.origin).hub);
-  const destination = findNearestAirportHub(resolveHub(input.destination).hub);
+  const originResolved = resolveHub(input.origin);
+  const destResolved = resolveHub(input.destination);
+  // Only explicit or known areas can suggest an airport; don't guess from synthetic locations.
+  if ([input.origin, input.destination].some(ambiguousMumbaiAirport) ||
+      [originResolved, destResolved].some(({hub}) => !INDIAN_HUBS.includes(hub) && hub.airportCode !== "NMI")) {
+    return NextResponse.json({ status: "not_supported", reason: "airport", offers: [] });
+  }
+  const origin = airportForEndpoint(input.origin, originResolved.hub);
+  const destination = airportForEndpoint(input.destination, destResolved.hub);
   if (!origin.airportCode || !destination.airportCode || origin.airportCode === destination.airportCode) {
     return NextResponse.json({ status: "not_supported", reason: "airport", offers: [] });
   }
@@ -61,11 +70,11 @@ export async function POST(req: Request) {
     const api = createDuffelLiveClient(token);
     let offers = await api.search(origin.airportCode, destination.airportCode, input.travelDate, input.adults, Math.min(input.maxTransfers ?? 1, 5));
     if (input.requiredArrivalTime) {
-      const deadline = `${input.travelDate}T${input.requiredArrivalTime}`;
+      const deadline = indiaTimeMs(input.requiredArrivalDate ?? input.travelDate, input.requiredArrivalTime);
       offers = offers.filter((offer) => {
         const lastArrival = offer.legs.at(-1)?.arrival || "";
         const match = lastArrival.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
-        return Boolean(match && `${match[1]}T${match[2]}` <= deadline);
+        return Boolean(match && indiaTimeMs(match[1], match[2]) <= deadline);
       });
     }
     return NextResponse.json({

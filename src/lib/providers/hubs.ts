@@ -330,6 +330,66 @@ export const INDIAN_HUBS: CityHub[] = [
   },
 ];
 
+// Reference point is for area estimates, not a passenger entrance (AAI AIP, VANM).
+const naviMumbaiAirport: CityHub = {
+  ...INDIAN_HUBS.find(hub => hub.airportCode === "BOM")!,
+  key: "navi_mumbai_airport",
+  airportCode: "NMI",
+  airportName: "Navi Mumbai International Airport (NMI)",
+  airportLat: 18.9944,
+  airportLng: 73.0703,
+  aliases: [],
+};
+
+const airportPinRadiusKm = 8;
+const mumbaiAirport = INDIAN_HUBS.find(hub => hub.airportCode === "BOM")!;
+
+function mumbaiAirportNames(query: string) {
+  const nmi = /\b(?:nmi|nmia|vanm)\b|\bnavi[ -]+mumbai\b.*\bairport\b/i.test(query);
+  const bom = /\b(?:bom|vabb|csmia)\b|\bchhatrapati\s+shivaji\b.*\bairport\b/i.test(query);
+  return { bom, nmi };
+}
+
+export function explicitMumbaiAirport(query: string): CityHub | undefined {
+  const { nmi, bom } = mumbaiAirportNames(query);
+  if (nmi && !bom) return naviMumbaiAirport;
+  if (bom && !nmi) return mumbaiAirport;
+}
+
+export function ambiguousMumbaiAirport(query: string): boolean {
+  const { nmi, bom } = mumbaiAirportNames(query);
+  return (nmi && bom) || (!nmi && !bom && /\bmumbai\s+(?:international\s+)?airport\b/i.test(query));
+}
+
+function nearbyMumbaiAirport(point: { lat: number; lng: number }) {
+  const distance = (hub: CityHub) => haversineKm(point.lat, point.lng, hub.airportLat!, hub.airportLng!);
+  const nearest = distance(mumbaiAirport) <= distance(naviMumbaiAirport) ? mumbaiAirport : naviMumbaiAirport;
+  return distance(nearest) <= airportPinRadiusKm ? nearest : undefined;
+}
+
+export function airportSelectionIssue(query: string, point?: { lat: number; lng: number }): string | undefined {
+  const explicit = explicitMumbaiAirport(query);
+  if (explicit) {
+    if (!point && /\b(?:t\s*\d|terminal\s*\d)\b/i.test(query)) {
+      return "Select the terminal entrance on the map. An airport estimate cannot confirm a terminal pickup or drop-off.";
+    }
+    if (point && haversineKm(point.lat, point.lng, explicit.airportLat!, explicit.airportLng!) > airportPinRadiusKm) {
+      return `The map pin does not match ${explicit.airportCode}. Check the airport and select its correct entrance.`;
+    }
+    return;
+  }
+  if (ambiguousMumbaiAirport(query) && (!point || !nearbyMumbaiAirport(point))) {
+    return "Choose Mumbai Airport (BOM) or Navi Mumbai International Airport (NMI), or confirm the exact airport entrance with a map pin.";
+  }
+}
+
+// Choose the named airport when supplied; use a pin only for an ambiguous Mumbai airport label.
+export function airportForEndpoint(query: string, fallback: CityHub, point?: { lat: number; lng: number }): CityHub {
+  return explicitMumbaiAirport(query)
+    ?? (point && ambiguousMumbaiAirport(query) ? nearbyMumbaiAirport(point) : undefined)
+    ?? findNearestAirportHub(fallback);
+}
+
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
@@ -345,6 +405,8 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
 
 export function resolveHub(query: string): { hub: CityHub; wantsAirport: boolean } {
   const clean = query.toLowerCase().trim();
+  const explicit = explicitMumbaiAirport(clean);
+  if (explicit) return { hub: explicit, wantsAirport: true };
   const wantsAirport = clean.includes("airport") || /\b(bom|del|amd|blr|hyd|maa|stv|goi|jai|udr|pnq)\b/.test(clean);
 
   for (const hub of INDIAN_HUBS) {

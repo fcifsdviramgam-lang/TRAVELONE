@@ -1,3 +1,4 @@
+import { arrivesBy } from "@/lib/routing/india-time";
 import { getIstTrafficMultiplier, scoreJourneyMultiObjective } from "@/lib/routing/graph-router";
 import {
   TRANSPORT_MODES,
@@ -8,7 +9,7 @@ import {
   type TransportMode,
 } from "@/lib/providers/types";
 import {
-  findNearestAirportHub,
+  airportForEndpoint,
   findNearestHubByCoords,
   haversineKm,
   resolveHub,
@@ -267,24 +268,21 @@ export function planMultimodalJourneys(
   const oHub = req.originPoint ? findNearestHubByCoords(req.originPoint.lat, req.originPoint.lng) : originHub;
   const dHub = req.destinationPoint ? findNearestHubByCoords(req.destinationPoint.lat, req.destinationPoint.lng) : destinationHub;
   const destIsAirport = wantsAirport && !req.destinationPoint;
+  const originIsAirport = resolveHub(req.origin).wantsAirport && !req.originPoint;
   const exactDoors = !!(req.originPoint && req.destinationPoint);
   const intercity = !exactDoors || oHub.key !== dHub.key;
-  const crowKm = Math.max(req.originPoint || req.destinationPoint ? 0.2 : 8, haversineKm(
-    req.originPoint?.lat ?? oHub.lat, req.originPoint?.lng ?? oHub.lng,
-    req.destinationPoint?.lat ?? dHub.lat, req.destinationPoint?.lng ?? dHub.lng,
-  ));
-  const roadKm = Math.round(crowKm * 1.18 * 10) / 10;
   const startIso = makeStartIso(req.travelDate, req.departureTime);
 
-  // A chosen point is exact; unpinned city searches still use estimated endpoints.
-  const oDoorLat = req.originPoint?.lat ?? (oHub.lat - 0.025);
-  const oDoorLng = req.originPoint?.lng ?? (oHub.lng - 0.02);
-  const dDoorLat = req.destinationPoint?.lat ?? (destIsAirport && dHub.airportLat ? dHub.airportLat : dHub.lat + 0.024);
-  const dDoorLng = req.destinationPoint?.lng ?? (destIsAirport && dHub.airportLng ? dHub.airportLng : dHub.lng + 0.018);
+  // A chosen point is exact; unpinned searches use estimated endpoints.
+  const oDoorLat = req.originPoint?.lat ?? (originIsAirport ? oHub.airportLat : undefined) ?? oHub.lat - 0.025;
+  const oDoorLng = req.originPoint?.lng ?? (originIsAirport ? oHub.airportLng : undefined) ?? oHub.lng - 0.02;
+  const dDoorLat = req.destinationPoint?.lat ?? (destIsAirport ? dHub.airportLat : undefined) ?? dHub.lat + 0.024;
+  const dDoorLng = req.destinationPoint?.lng ?? (destIsAirport ? dHub.airportLng : undefined) ?? dHub.lng + 0.018;
+  const crowKm = Math.max(req.originPoint || req.destinationPoint ? 0.2 : 8,
+    haversineKm(oDoorLat, oDoorLng, dDoorLat, dDoorLng));
+  const roadKm = Math.round(crowKm * 1.18 * 10) / 10;
   const firstMileKm = Math.max(2.5, haversineKm(oDoorLat, oDoorLng, oHub.railLat, oHub.railLng));
-  const lastMileKm = destIsAirport
-    ? 0.4
-    : Math.max(2.5, haversineKm(dHub.railLat, dHub.railLng, dDoorLat, dDoorLng));
+  const lastMileKm = Math.max(2.5, haversineKm(dHub.railLat, dHub.railLng, dDoorLat, dDoorLng));
 
   const busPickupKm = Math.max(0.2, haversineKm(oDoorLat, oDoorLng, oHub.busLat, oHub.busLng) * 1.25);
   const busDropoffKm = Math.max(0.2, haversineKm(dHub.busLat, dHub.busLng, dDoorLat, dDoorLng) * 1.25);
@@ -400,8 +398,8 @@ export function planMultimodalJourneys(
   // OPTION 2: FLIGHT MULTIMODAL (Cab/Shuttle -> Nearest Airport -> Flight -> Airport Cab/Metro)
   // -------------------------------------------------------------------------
   if (intercity && crowKm >= 160) {
-    const oAirHub = findNearestAirportHub(oHub);
-    const dAirHub = findNearestAirportHub(dHub);
+    const oAirHub = airportForEndpoint(req.origin, oHub, req.originPoint);
+    const dAirHub = airportForEndpoint(req.destination, dHub, req.destinationPoint);
     if (oAirHub.key !== dAirHub.key && oAirHub.airportLat && dAirHub.airportLat) {
       const segs: JourneySegment[] = [];
       const toAirportKm = Math.max(
@@ -468,7 +466,6 @@ export function planMultimodalJourneys(
         departIso: fltDepart,
         fareInr: flightFare,
         cancellationPolicy: "Airline cancellation fee (₹3,000+) applies unless Flex fare chosen.",
-        platformOrGate: "Terminal 1 / Gate A4 (Est.)",
       });
       segs.push(s2);
 
@@ -969,18 +966,13 @@ export function planMultimodalJourneys(
     if (req.preferredModes && req.preferredModes.length > 0) {
       if (!j.modesUsed.some((m) => req.preferredModes!.includes(m))) return false;
     }
-    if (req.requiredArrivalTime && /^\d{2}:\d{2}$/.test(req.requiredArrivalTime)) {
-      const deadlineMs = Date.parse(`${req.travelDate}T${req.requiredArrivalTime}:00+05:30`);
-      if (Number.isFinite(deadlineMs) && Date.parse(j.arrivalAt) > deadlineMs) {
-        return false;
-      }
-    }
+    if (req.requiredArrivalTime && !arrivesBy(j.arrivalAt, req.requiredArrivalDate ?? req.travelDate, req.requiredArrivalTime)) return false;
     return true;
   });
 
   // Track whether strict filters had zero exact matches so callers can warn the user transparently
   const filtersRelaxed = filtered.length === 0;
-  if (filtersRelaxed && !req.strictFilters) filtered = candidates;
+  if (filtersRelaxed && !req.strictFilters && !req.requiredArrivalTime) filtered = candidates;
 
   // Deterministic multi-objective tagging (organic winners never hijacked by sponsored listings)
   const organic = filtered.filter((j) => !j.isSponsored);
@@ -1104,10 +1096,7 @@ export function planMultimodalJourneysDetailed(
     if (req.preferredModes && req.preferredModes.length > 0 && !j.modesUsed.some((m) => req.preferredModes!.includes(m))) {
       return false;
     }
-    if (req.requiredArrivalTime && /^([01]\d|2[0-3]):[0-5]\d$/.test(req.requiredArrivalTime)) {
-      const deadlineMs = Date.parse(`${req.travelDate}T${req.requiredArrivalTime}:00+05:30`);
-      if (Number.isFinite(deadlineMs) && Date.parse(j.arrivalAt) > deadlineMs) return false;
-    }
+    if (req.requiredArrivalTime && !arrivesBy(j.arrivalAt, req.requiredArrivalDate ?? req.travelDate, req.requiredArrivalTime)) return false;
     return true;
   });
 
@@ -1116,7 +1105,7 @@ export function planMultimodalJourneysDetailed(
     filtersRelaxed: !strictlyMatches,
     relaxedNotice: !strictlyMatches
       ? (req.requiredArrivalTime
-        ? `No routes were found meeting all selected filters, including arrival by ${req.requiredArrivalTime}. No filters were relaxed.`
+        ? `No routes were found meeting all selected filters, including arrival by ${req.requiredArrivalDate ?? req.travelDate} at ${req.requiredArrivalTime} IST. No filters were relaxed.`
         : req.strictFilters
           ? "No routes match your filters. Edit your preferences and search again; no filters were relaxed."
           : "No routes matched all strict filter criteria (budget, accessibility, transfer cap, or excluded modes). Showing closest available alternatives instead.")

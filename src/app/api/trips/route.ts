@@ -4,18 +4,20 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser, hasPermission, isElevatedRole } from "@/lib/auth";
 import { generateRecordCode } from "@/lib/format";
+import { parseJsonBody } from "@/lib/http";
+import { indiaTimeMs } from "@/lib/routing/india-time";
 import { logAudit } from "@/lib/audit";
 
 const createTripSchema = z.object({
   title: z.string().min(2).max(180),
   origin: z.string().min(2).max(120),
   destination: z.string().min(2).max(120),
-  startDate: z.string().min(8),
-  endDate: z.string().min(8),
+  startDate: z.string().refine(value => Number.isFinite(indiaTimeMs(value, "00:00")), "Choose a valid date (YYYY-MM-DD)."),
+  endDate: z.string().refine(value => Number.isFinite(indiaTimeMs(value, "00:00")), "Choose a valid date (YYYY-MM-DD)."),
   mode: z.enum(["flight", "train", "bus", "car", "mixed"]).default("train"),
   budgetInr: z.coerce.number().min(0).default(0),
   notes: z.string().max(1000).optional(),
-});
+}).refine(value => value.startDate <= value.endDate, "End date must be on or after the start date.");
 
 export async function GET(req: Request) {
   const modErr = await assertModuleEnabled("trips");
@@ -82,14 +84,8 @@ export async function POST(req: Request) {
   }
 
   try {
-    const body = await req.json();
-    const parsed = createTripSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message || "Invalid trip data" },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseJsonBody(req, createTripSchema);
+    if (parsed.error) return parsed.error;
 
     const d = parsed.data;
     const trip = await prisma.trip.create({

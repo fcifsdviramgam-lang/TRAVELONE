@@ -68,7 +68,7 @@ describe("editable brief and strict planner search", () => {
   });
 
   it("honors a required arrival time and explains when no route meets it", async () => {
-    const result = await (await search({ strictFilters: true, requiredArrivalTime: "05:00" })).json();
+    const result = await (await search({ strictFilters: true, requiredArrivalTime: "07:01" })).json();
     expect(result.journeys).toEqual([]);
     expect(result.filtersRelaxed).toBe(true);
     expect(result.relaxedNotice).toMatch(/no filters were relaxed/i);

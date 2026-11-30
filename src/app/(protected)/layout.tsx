@@ -1,3 +1,5 @@
+import { headers } from "next/headers";
+import { safeAccountReturnPath } from "@/lib/privacy-return-path";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getAppSettings } from "@/lib/settings";
@@ -10,7 +12,8 @@ export default async function ProtectedLayout({
 }) {
   const user = await getCurrentUser();
   if (!user) {
-    redirect("/login");
+    const next = safeAccountReturnPath((await headers()).get("x-travelone-account-path"));
+    redirect(next === "/dashboard" ? "/login" : `/login?${new URLSearchParams({ next })}`);
   }
   const settings = await getAppSettings();
   return (

@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { planMultimodalJourneys, planMultimodalJourneysDetailed, type PartnerRouteFeed } from "@/lib/routing/engine";
-import { INDIAN_HUBS, findNearestHubByCoords, resolveHub } from "@/lib/providers/hubs";
+import { INDIAN_HUBS, airportSelectionIssue, explicitMumbaiAirport, findNearestHubByCoords, resolveHub } from "@/lib/providers/hubs";
 import { fetchDestinationWeather } from "@/lib/weather";
 import { signJourneyQuote } from "@/lib/booking/quote-signature";
 import { doorPointSchema, doorSelectionIssue } from "@/lib/routing/door-location";
 import { signRecommendation } from "@/lib/booking/recommendation-token";
 import { signAvailability } from "@/lib/booking/availability";
+import { indiaTimeMs } from "@/lib/routing/india-time";
 import { parseJsonBody } from "@/lib/http";
 import type { CompleteJourneyOption, TransportMode } from "@/lib/providers/types";
 
@@ -43,6 +44,7 @@ const searchSchema = z.object({
     )
     .optional(),
   requiredArrivalTime: timeString.optional(),
+  requiredArrivalDate: dateString.optional(),
   adults: z.coerce.number().int().min(0).max(20).default(1),
   children: z.coerce.number().int().min(0).max(15).default(0),
   seniors: z.coerce.number().int().min(0).max(15).default(0),
@@ -97,6 +99,17 @@ export async function POST(req: Request) {
 
     const d = parsed.data;
     const extras = d.tripType === "multi_city" ? d.extraStops?.slice(0, 3) ?? [] : [];
+    for (const [index, leg] of [d, ...extras].entries()) {
+      const issue = airportSelectionIssue(leg.origin, leg.originPoint) ?? airportSelectionIssue(leg.destination, leg.destinationPoint);
+      if (issue) return NextResponse.json({ error: index ? `Leg ${index + 1}: ${issue}` : issue }, { status: 422 });
+    }
+    if (d.requiredArrivalDate && !d.requiredArrivalTime) {
+      return NextResponse.json({ error: "Choose an arrival time for the arrival date." }, { status: 422 });
+    }
+    if (d.requiredArrivalTime &&
+        indiaTimeMs(d.requiredArrivalDate ?? d.travelDate, d.requiredArrivalTime) <= indiaTimeMs(d.travelDate, d.departureTime)) {
+      return NextResponse.json({ error: "Choose an arrival deadline after the outbound pickup (IST)." }, { status: 422 });
+    }
     if (d.requireDoorPoints) {
       for (const [index, leg] of [d, ...extras].entries()) {
         const issue = doorSelectionIssue(leg.originPoint, leg.destinationPoint);
@@ -118,8 +131,8 @@ export async function POST(req: Request) {
       }
     }
     if (d.requireKnownLocations && [d, ...extras].some(leg =>
-      (!leg.originPoint && !INDIAN_HUBS.includes(resolveHub(leg.origin).hub)) ||
-      (!leg.destinationPoint && !INDIAN_HUBS.includes(resolveHub(leg.destination).hub))
+      (!leg.originPoint && !explicitMumbaiAirport(leg.origin) && !INDIAN_HUBS.includes(resolveHub(leg.origin).hub)) ||
+      (!leg.destinationPoint && !explicitMumbaiAirport(leg.destination) && !INDIAN_HUBS.includes(resolveHub(leg.destination).hub))
     )) return NextResponse.json({ error: "Choose a matching address or map pin for each place outside our supported cities." }, { status: 422 });
 
     let partnerFeed: PartnerRouteFeed[] = [];
@@ -168,6 +181,7 @@ export async function POST(req: Request) {
             {
               ...baseReq,
               requiredArrivalTime: undefined,
+              requiredArrivalDate: undefined,
               origin: d.destination,
               destination: d.origin,
               originPoint: d.destinationPoint,
@@ -195,6 +209,7 @@ export async function POST(req: Request) {
               {
                 ...baseReq,
                 requiredArrivalTime: undefined,
+              requiredArrivalDate: undefined,
                 origin: stop.origin,
                 destination: stop.destination,
                 originPoint: stop.originPoint,

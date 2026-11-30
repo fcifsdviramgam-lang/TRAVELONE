@@ -1,3 +1,5 @@
+import { indiaDate, indiaTimeMs } from "./india-time";
+
 // Converts a small set of explicit phrases into editable inputs. No provider call.
 export interface TripBrief {
   origin?: string;
@@ -15,10 +17,6 @@ export interface TripBrief {
 const area = /^[\p{L}\p{N}\p{M} .()'’/-]{2,100}$/u;
 const filterStart = /(?:\s+|[,;])(?:under\b|below\b|budget\b|up to\b|no\b|avoid\b|without\b|max(?:imum)?\b|minimal\b|less\b|least\b|wheelchair\b|accessible\b|direct(?:\s+only)?\b|on\b|tomorrow\b|today\b|next\b|by\b|₹|inr\b|rs\.?\s*\d)/iu;
 
-function localDate(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
 export function parseTripBrief(input: string, today = new Date()): TripBrief {
   const text = input.slice(0, 360).trim().replace(/\s+/gu, " ");
   const drafts: TripBrief = {};
@@ -34,23 +32,17 @@ export function parseTripBrief(input: string, today = new Date()): TripBrief {
   }
   const datePhrase = text.match(/\b(day after tomorrow|tomorrow|today|next day|\d{4}-\d{2}-\d{2})\b/iu)?.[1]?.toLowerCase();
   if (datePhrase) {
-    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    if (datePhrase === "tomorrow") date.setDate(date.getDate() + 1);
-    else if (datePhrase === "day after tomorrow") date.setDate(date.getDate() + 2);
-    else if (datePhrase === "next day") date.setDate(date.getDate() + 1);
-    else if (datePhrase !== "today") {
-      const [year, month, day] = datePhrase.split("-").map(Number);
-      date.setFullYear(year, month - 1, day);
-      if (localDate(date) !== datePhrase) date.setTime(Number.NaN);
-    }
-    if (Number.isFinite(date.getTime())) drafts.travelDate = localDate(date);
+    if (datePhrase === "today") drafts.travelDate = indiaDate(today);
+    else if (["tomorrow", "next day", "day after tomorrow"].includes(datePhrase)) {
+      drafts.travelDate = indiaDate(today, datePhrase === "day after tomorrow" ? 2 : 1);
+    } else if (Number.isFinite(indiaTimeMs(datePhrase, "00:00"))) drafts.travelDate = datePhrase;
   }
   const clock = text.match(/\b(?:arrive\s+)?by\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?=\s|[,;.!?]|$)/iu);
   if (clock) {
     let hour = Number(clock[1]) % 12;
     if (clock[3].toLowerCase().startsWith("p")) hour += 12;
     const minute = Number(clock[2] || 0);
-    if (minute < 60) drafts.requiredArrivalTime = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+    if (Number(clock[1]) >= 1 && Number(clock[1]) <= 12 && minute < 60) drafts.requiredArrivalTime = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
   }
   const adults = text.match(/\b(\d{1,2}|one|two|three|four|five)\s+adults?\b/iu);
   if (adults) {

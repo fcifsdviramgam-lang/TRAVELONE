@@ -15,7 +15,7 @@ const updateProviderSchema = z.object({
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasPermission(user.role, "admin:access")) {
+  if (!hasPermission(user.role, "settings:manage")) {
     return NextResponse.json({ error: "Admin permission required" }, { status: 403 });
   }
 
@@ -36,7 +36,7 @@ export async function GET() {
 export async function PATCH(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!hasPermission(user.role, "admin:access")) {
+  if (!hasPermission(user.role, "settings:manage")) {
     return NextResponse.json({ error: "Admin permission required" }, { status: 403 });
   }
 

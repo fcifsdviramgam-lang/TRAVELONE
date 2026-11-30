@@ -30,6 +30,9 @@ import { formatINR } from "@/lib/format";
 import { TRANSPORT_MODES, type CompleteJourneyOption } from "@/lib/providers/types";
 import type { AnalyzedTravelRequirements } from "@/lib/ai/requirement-analyzer";
 
+// The server disables demo transactions in production. Keep its UI in sync.
+const demoCheckoutEnabled = process.env.NODE_ENV !== "production";
+
 type EnrichedOption = CompleteJourneyOption & {
   displayBadge?: string;
   fullyRefundable?: boolean;
@@ -329,7 +332,7 @@ export default function AutonomousBookingPage() {
 
   const handleConfirmAndPay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tripRequestId || !hold || !selectedOption) return;
+    if (!demoCheckoutEnabled || !tripRequestId || !hold || !selectedOption) return;
     if (!termsAccepted) {
       notify("Please check the confirmation box to authorize payment and booking.", "error");
       return;
@@ -1139,14 +1142,14 @@ export default function AutonomousBookingPage() {
               </div>
             )}
             <div className="flex justify-between font-extrabold text-base pt-2 border-t border-slate-200 dark:border-slate-800">
-              <span>Final Approved Payable Amount</span>
+              <span>Estimated total</span>
               <span className="tabular-nums text-[#0066FF]">
                 {formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}
               </span>
             </div>
           </div>
 
-          <label className="flex items-start gap-2.5 text-xs cursor-pointer p-3 rounded-2xl bg-slate-100/80 dark:bg-slate-800/70">
+          {demoCheckoutEnabled ? <label className="flex items-start gap-2.5 text-xs cursor-pointer p-3 rounded-2xl bg-slate-100/80 dark:bg-slate-800/70">
             <input
               type="checkbox"
               checked={termsAccepted}
@@ -1155,11 +1158,14 @@ export default function AutonomousBookingPage() {
             />
             <span>
               I explicitly approve this verified itinerary, individual provider cancellation rules, separate-ticket connection disclosures, and authorize TravelOne to process{" "}
-              <strong>{formatINR(pricing.totalPayableInr)}</strong> and book all segments.
+              <strong>{formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}</strong> and book all segments.
             </span>
-          </label>
+          </label> : <p role="status" className="rounded-2xl bg-slate-100/80 p-3 text-xs dark:bg-slate-800/70">
+            TravelOne cannot take payment or book this trip here. Use the provider links in the{" "}
+            <Link className="underline" href="/plan">journey planner</Link> to continue.
+          </p>}
 
-          {/* All 4 Required Confirmation Actions */}
+          {/* Confirmation actions */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <div className="flex flex-wrap gap-2">
               <button
@@ -1189,10 +1195,10 @@ export default function AutonomousBookingPage() {
             </div>
             <button
               type="submit"
-              disabled={holdSecondsLeft === 0 || !termsAccepted}
+              disabled={!demoCheckoutEnabled || holdSecondsLeft === 0 || !termsAccepted}
               className="cos-btn-primary px-6 py-3 text-sm"
             >
-              <CreditCard className="w-4 h-4" /> Confirm and Pay {formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}
+              <CreditCard className="w-4 h-4" /> {demoCheckoutEnabled ? `Confirm and Pay ${formatINR(Math.max(0, pricing.totalPayableInr - appliedDiscountInr))}` : "Checkout unavailable"}
             </button>
           </div>
         </form>

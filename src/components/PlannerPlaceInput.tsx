@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { MapPin, Search } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
-import { resolveHub, INDIAN_HUBS } from "@/lib/providers/hubs";
+import { resolveHub, INDIAN_HUBS, explicitMumbaiAirport } from "@/lib/providers/hubs";
 import { fromPixels, pinLabel, toPixels, type DoorPoint, type Place } from "@/lib/routing/door-location";
 
 
@@ -28,16 +28,18 @@ export default function PlannerPlaceInput({ name, value, point, onChange }: {
     controller?.abort(); setBusy(false); setMessage(""); setPlaces([]);
     const hub = resolveHub(value).hub;
     const known = INDIAN_HUBS.includes(hub);
-    const starting = place || point || (known ? { lat: hub.lat, lng: hub.lng } : { lat: 22.8, lng: 73.1 });
-    setCenter(starting); setDraft(starting); setZoom(place || point ? 17 : known ? 13 : 7);
-    setPinName(place && !place.areaOnly ? place.label : point && !value.startsWith("Map pin (") ? value : "");
+    const airport = explicitMumbaiAirport(value);
+    const airportCenter = airport ? { lat: airport.airportLat!, lng: airport.airportLng! } : null;
+    const starting = place || point || airportCenter || (known ? { lat: hub.lat, lng: hub.lng } : { lat: 22.8, lng: 73.1 });
+    setCenter(starting); setDraft(starting); setZoom(place || point || airportCenter ? 17 : known ? 13 : 7);
+    setPinName(place && !place.areaOnly ? place.label : (point || airport) && !value.startsWith("Map pin (") ? value : "");
     setTileError(false); setPanel("map");
   }
 
   async function lookup() {
     if (busy) return;
     setPanel("search"); setPlaces([]); setMessage("");
-    if (value.trim().length < 4 || value.length > 180) {
+    if (value.trim().length < 3 || value.length > 180) {
       setMessage(t("enterPlacePin")); return;
     }
     const request = new AbortController();

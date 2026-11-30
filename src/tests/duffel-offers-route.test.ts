@@ -22,11 +22,22 @@ describe("Duffel flight search route", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const response = await POST(request({ origin: "Home, Mehsana, Gujarat", destination: "Mumbai Airport", travelDate: "2099-12-01", adults: 1 }, "198.51.100.81"));
+    const response = await POST(request({ origin: "Home, Mehsana, Gujarat", destination: "Mumbai Airport (BOM)", travelDate: "2099-12-01", adults: 1 }, "198.51.100.81"));
     const body = await response.json();
     expect(body.market).toMatchObject({ origin: "AMD", destination: "BOM" });
     expect(body.status).toBe("checked");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never guesses which Mumbai airport or terminal to query", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const base = { origin: "Mehsana", travelDate: "2099-12-01", adults: 1 };
+    for (const destination of ["Mumbai Airport", "Mumbai Airport T1", "BOM/NMI"]) {
+      const response = await POST(request({ ...base, destination }, "198.51.100.84"));
+      expect(await response.json()).toMatchObject({ status: "not_supported", reason: "airport", offers: [] });
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("does not return offers when the INR trip budget or accessibility cannot be verified", async () => {

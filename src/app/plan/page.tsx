@@ -27,6 +27,7 @@ import PlannerPlaceInput from "@/components/PlannerPlaceInput";
 import PlannerRecommendation from "@/components/PlannerRecommendation";
 import PlannerTripBrief from "@/components/PlannerTripBrief";
 import type { TripBrief } from "@/lib/routing/trip-brief";
+import { indiaDate } from "@/lib/routing/india-time";
 import { backupFor, connectionsFor } from "@/lib/routing/connection-review";
 import JourneyAvailability from "@/components/JourneyAvailability";
 import { DuffelFlightOffers, type DuffelFlightSearch } from "@/components/DuffelFlightOffers";
@@ -94,13 +95,15 @@ function PlannerInner() {
     searchParams.get("destination") || ""
   );
   const [travelDate, setTravelDate] = useState(
-    searchParams.get("travelDate") || new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    searchParams.get("travelDate") || indiaDate(new Date(), 1)
   );
   const [returnDate, setReturnDate] = useState(
-    searchParams.get("returnDate") || new Date(Date.now() + 86400000 * 3).toISOString().slice(0, 10)
+    searchParams.get("returnDate") || indiaDate(new Date(), 3)
   );
+  const [returnTime, setReturnTime] = useState(searchParams.get("returnTime") || "17:00");
   const [departureTime, setDepartureTime] = useState(searchParams.get("departureTime") || "07:00");
   const [requiredArrivalTime, setRequiredArrivalTime] = useState(searchParams.get("requiredArrivalTime") || "");
+  const [requiredArrivalDate, setRequiredArrivalDate] = useState(searchParams.get("requiredArrivalDate") || "");
   const [extraStops, setExtraStops] = useState<ExtraStop[]>([]);
   const [roughSearch, setRoughSearch] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -187,7 +190,7 @@ function PlannerInner() {
     }
     if (draft.budgetInr !== undefined) setBudgetInr(String(draft.budgetInr));
     if (draft.travelDate) setTravelDate(draft.travelDate);
-    if (draft.requiredArrivalTime) setRequiredArrivalTime(draft.requiredArrivalTime);
+    if (draft.requiredArrivalTime) { setRequiredArrivalTime(draft.requiredArrivalTime); setRequiredArrivalDate(""); }
     if (draft.adults !== undefined) setAdults(draft.adults);
     if (draft.luggage) setLuggage(draft.luggage);
     if (draft.maxWalkKm !== undefined) setMaxWalkKm(String(draft.maxWalkKm));
@@ -239,7 +242,9 @@ function PlannerInner() {
           travelDate,
           departureTime,
           requiredArrivalTime: requiredArrivalTime || undefined,
+          requiredArrivalDate: requiredArrivalTime ? requiredArrivalDate || undefined : undefined,
           returnDate: tripType === "round_trip" ? returnDate : undefined,
+          returnTime: tripType === "round_trip" ? returnTime : undefined,
           extraStops: tripType === "multi_city" ? extraStops : undefined,
           adults,
           children,
@@ -276,7 +281,9 @@ function PlannerInner() {
             body: JSON.stringify({
               origin: origin.trim(), destination: destination.trim(), travelDate,
               adults: adults + seniors, seniors, children, budgetInr: budgetInr ? Number(budgetInr) : undefined,
-              requiredArrivalTime: requiredArrivalTime || undefined, accessibleOnly, luggage, tripType,
+              requiredArrivalTime: requiredArrivalTime || undefined,
+              requiredArrivalDate: requiredArrivalTime ? requiredArrivalDate || undefined : undefined,
+              accessibleOnly, luggage, tripType,
               maxTransfers: maxTransfers !== "" ? Number(maxTransfers) : undefined,
             }),
           }).then(async response => {
@@ -468,35 +475,22 @@ function PlannerInner() {
                 onChange={(label, point) => { setDestination(label); setDestinationPoint(point ?? null); }} />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                {tripType === "round_trip" ? t("departReturn") : t("dateTime")}
-              </label>
+              <div className="text-[11px] font-medium text-slate-500 mb-1">{t("dateTime")}</div>
               <div className="flex gap-1">
-                <input
-                  type="date"
-                  aria-label={t("travelDate")}
-                  value={travelDate}
-                  onChange={(e) => setTravelDate(e.target.value)}
-                  className="w-1/2 px-2 py-2 cos-input text-xs"
-                />
-                {tripType === "round_trip" ? (
-                  <input
-                    type="date"
-                    aria-label={t("returnDate")}
-                    value={returnDate}
-                    onChange={(e) => setReturnDate(e.target.value)}
-                    className="w-1/2 px-2 py-2 cos-input text-xs"
-                  />
-                ) : (
-                  <input
-                    type="time"
-                    aria-label={t("departureTime")}
-                    value={departureTime}
-                    onChange={(e) => setDepartureTime(e.target.value)}
-                    className="w-1/2 px-2 py-2 cos-input text-xs"
-                  />
-                )}
+                <input type="date" required aria-label={t("travelDate")} value={travelDate}
+                  onChange={e => setTravelDate(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
+                <input type="time" required aria-label={t("departureTime")} value={departureTime}
+                  onChange={e => setDepartureTime(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
               </div>
+              {tripType === "round_trip" && <>
+                <div className="text-[11px] font-medium text-slate-500 mb-1 mt-2">{t("returnPickup")}</div>
+                <div className="flex gap-1">
+                  <input type="date" required aria-label={t("returnDate")} value={returnDate} min={travelDate}
+                    onChange={e => setReturnDate(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
+                  <input type="time" required aria-label={t("returnTime")} value={returnTime}
+                    onChange={e => setReturnTime(e.target.value)} className="w-1/2 min-w-0 px-2 py-2 cos-input text-xs" />
+                </div>
+              </>}
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-medium text-slate-500 mb-1">{t("modeMaxTransfers")}</label>
@@ -645,7 +639,7 @@ function PlannerInner() {
               <input id="plan-arrival-by" type="time" value={requiredArrivalTime}
                 onChange={e => setRequiredArrivalTime(e.target.value)}
                 className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs" />
-              {requiredArrivalTime && <button type="button" className="underline" onClick={() => setRequiredArrivalTime("")}>Clear</button>}
+              {requiredArrivalTime && <button type="button" className="underline" onClick={() => { setRequiredArrivalTime(""); setRequiredArrivalDate(""); }}>Clear</button>}
             </div>
             <div className="inline-flex items-center gap-1.5">
               <label htmlFor="plan-luggage">{t("luggage")}:</label>
@@ -656,6 +650,12 @@ function PlannerInner() {
                 <option value="heavy">{t("heavyLuggage")}</option>
               </select>
             </div>
+            {requiredArrivalTime && <label className="inline-flex items-center gap-1.5">
+              {t("arrivalDate")}:
+              <input type="date" value={requiredArrivalDate || travelDate} min={travelDate}
+                onChange={e => setRequiredArrivalDate(e.target.value)}
+                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs" />
+            </label>}
             {requiredArrivalTime && <p className="basis-full text-[11px] text-slate-600 dark:text-slate-300">{t("etaDeadlineHelp")}</p>}
             <div className="inline-flex items-center gap-1.5">
               <span>{t("adults")}:</span>
