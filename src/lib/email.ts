@@ -1,46 +1,30 @@
 export async function sendPasswordResetEmail(params: {
   to: string;
-  fullName: string;
   resetUrl: string;
-}): Promise<{ delivered: boolean; mode: "resend" | "dev-log" }> {
-  const apiKey = process.env.RESEND_API_KEY;
+}): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.EMAIL_FROM || "Travel One <noreply@travelone.app>";
+  if (!apiKey) return false;
 
-  if (apiKey) {
-    try {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          from,
-          to: [params.to],
-          subject: "Reset your Travel One password",
-          html: `
-            <div style="font-family:sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
-              <h2 style="margin-top:0;color:#1d4ed8;">Travel One Password Reset</h2>
-              <p>Hello ${params.fullName},</p>
-              <p>Click the button below to reset your password. This link expires in 30 minutes.</p>
-              <p style="margin:24px 0;">
-                <a href="${params.resetUrl}" style="background:#1d4ed8;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">
-                  Reset Password
-                </a>
-              </p>
-              <p style="font-size:12px;color:#64748b;">If you did not request this, you can safely ignore this email.</p>
-            </div>
-          `,
-        }),
-      });
-      if (res.ok) {
-        return { delivered: true, mode: "resend" };
-      }
-    } catch (err) {
-      console.error("Resend email delivery failed:", err);
-    }
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        from,
+        to: [params.to],
+        subject: "Reset your TravelOne password",
+        text: `Reset your TravelOne password using this link, which expires in 30 minutes.\n\n${params.resetUrl}\n\nIf you did not request this, you can ignore this email.`,
+      }),
+    });
+    if (!response.ok) console.warn("Password reset email delivery rejected", { status: response.status });
+    return response.ok;
+  } catch {
+    console.warn("Password reset email delivery unavailable");
+    return false;
   }
-
-  console.info(`[Travel One Dev Email] Password reset for ${params.to}: ${params.resetUrl}`);
-  return { delivered: false, mode: "dev-log" };
 }

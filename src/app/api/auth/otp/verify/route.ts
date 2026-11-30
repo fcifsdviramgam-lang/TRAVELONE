@@ -3,7 +3,7 @@ import { parseJsonBody } from "@/lib/http";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
-import { normalizePhone } from "@/lib/phone";
+import { isValidNormalizedPhone, mobileSignInEmail, normalizePhone } from "@/lib/phone";
 import {
   createSessionForUser,
   createTwoFactorChallengeToken,
@@ -14,7 +14,7 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { isMsg91Configured, verifyMobileOtp } from "@/lib/sms";
 
 const verifySchema = z.object({
-  phone: z.string().transform((s) => normalizePhone(s)),
+  phone: z.string().transform(normalizePhone).refine(isValidNormalizedPhone, "Enter a valid mobile number."),
   otp: z.string().regex(/^\d{6}$/, "Enter a valid 6-digit OTP"),
 });
 
@@ -48,6 +48,8 @@ export async function POST(req: Request) {
   const user = await prisma.user.findFirst({
     where: {
       phone,
+      email: mobileSignInEmail(phone),
+      authProvider: "mobile_otp",
       otpCodeHash: { not: null },
       otpExpiry: { gt: now },
       isActive: true,
@@ -88,7 +90,7 @@ export async function POST(req: Request) {
     where: {
       id: user.id,
       otpCodeHash: user.otpCodeHash,
-      otpExpiry: { gt: now },
+      otpExpiry: { gt: new Date() },
       isActive: true,
     },
     data: { otpCodeHash: null, otpExpiry: null },

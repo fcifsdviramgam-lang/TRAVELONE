@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { parseJsonBody } from "@/lib/http";
 import { authenticator } from "otplib";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   verifyTwoFactorChallengeToken,
-  getAndClearPendingTwoFactorCookie,
+  getPendingTwoFactorCookie,
+  clearPendingTwoFactorCookie,
   createSessionForUser,
   setSessionCookie,
 } from "@/lib/auth";
@@ -31,18 +33,26 @@ export async function POST(req: Request) {
   if (parsed.error) return parsed.error;
 
   const tokenToVerify =
-    parsed.data.challengeToken || (await getAndClearPendingTwoFactorCookie());
+    parsed.data.challengeToken || (await getPendingTwoFactorCookie());
   if (!tokenToVerify) {
     return NextResponse.json({ error: "2FA session expired. Please sign in again." }, { status: 401 });
   }
 
-  const userId = await verifyTwoFactorChallengeToken(tokenToVerify);
-  if (!userId) {
+  const challenge = await verifyTwoFactorChallengeToken(tokenToVerify);
+  if (!challenge) {
     return NextResponse.json({ error: "2FA session expired. Please sign in again." }, { status: 401 });
+  }
+  const { userId } = challenge;
+
+  const accountLimit = await checkRateLimit(`2fa-user:${userId}`, 8, 10 * 60 * 1000);
+  if (!accountLimit.allowed) {
+    return NextResponse.json({ error: "Too many authenticator attempts. Try again later." }, {
+      status: 429, headers: { "Retry-After": String(accountLimit.retryAfterSec) },
+    });
   }
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || !user.isActive || !user.twoFactorSecretEnc) {
+  if (!user || !user.isActive || !user.twoFactorEnabled || !user.twoFactorSecretEnc) {
     return NextResponse.json({ error: "Invalid account state" }, { status: 401 });
   }
 
@@ -51,13 +61,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid 6-digit authenticator code" }, { status: 401 });
   }
 
+  let token;
+  try {
+    token = await createSessionForUser(user.id, user.role, req.headers.get("user-agent"), challenge.id);
+  } catch (err) {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") throw err;
+    return NextResponse.json({ error: "2FA session expired. Please sign in again." }, { status: 401 });
+  }
+
   await prisma.user.update({
     where: { id: user.id },
     data: { lastLoginAt: new Date() },
   });
 
-  const token = await createSessionForUser(user.id, user.role, req.headers.get("user-agent"));
   await setSessionCookie(token);
+  await clearPendingTwoFactorCookie();
   await logAudit({
     actorId: user.id,
     action: "LOGIN_2FA",

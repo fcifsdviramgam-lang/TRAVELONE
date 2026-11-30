@@ -1,14 +1,15 @@
+import { z } from "zod";
+import { getAppOrigin } from "@/lib/app-origin";
+
 export const GOOGLE_OAUTH_STATE_COOKIE = "travel_one_google_state";
 
 export function isGoogleOAuthConfigured(): boolean {
-  return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+  return Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim() && getAppOrigin());
 }
 
 export function getGoogleRedirectUri(): string {
-  const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(
-    /\/$/,
-    ""
-  );
+  const baseUrl = getAppOrigin();
+  if (!baseUrl) throw new Error("Google OAuth redirect origin is unavailable.");
   return `${baseUrl}/api/auth/google/callback`;
 }
 
@@ -35,34 +36,42 @@ export interface GoogleUserProfile {
 export async function exchangeGoogleCodeForUser(
   code: string
 ): Promise<GoogleUserProfile | null> {
+  if (!isGoogleOAuthConfigured()) return null;
+  const signal = AbortSignal.timeout(8000);
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID || "",
-      client_secret: process.env.GOOGLE_CLIENT_SECRET || "",
+      client_id: process.env.GOOGLE_CLIENT_ID?.trim() || "",
+      client_secret: process.env.GOOGLE_CLIENT_SECRET?.trim() || "",
       redirect_uri: getGoogleRedirectUri(),
       grant_type: "authorization_code",
     }),
   });
 
   if (!tokenRes.ok) return null;
-  const tokenData = await tokenRes.json();
-  if (!tokenData.access_token) return null;
+  const token = z.object({ access_token: z.string().min(1) }).safeParse(await tokenRes.json());
+  if (!token.success) return null;
 
   const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    headers: { Authorization: `Bearer ${token.data.access_token}` },
+    signal,
   });
   if (!userRes.ok) return null;
 
-  const profile = await userRes.json();
-  if (!profile.sub || !profile.email) return null;
+  const parsed = z.object({
+    sub: z.string().min(1).max(255),
+    email: z.email().max(254).toLowerCase(),
+    email_verified: z.boolean(),
+    name: z.string().trim().max(120).optional(),
+  }).safeParse(await userRes.json());
+  if (!parsed.success) return null;
+  const profile = parsed.data;
 
   return {
-    sub: String(profile.sub),
-    email: String(profile.email).toLowerCase(),
-    email_verified: Boolean(profile.email_verified),
-    name: String(profile.name || profile.email.split("@")[0]),
+    ...profile,
+    name: profile.name || "Traveler",
   };
 }

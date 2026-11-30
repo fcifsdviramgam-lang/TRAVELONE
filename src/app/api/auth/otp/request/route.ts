@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { parseJsonBody } from "@/lib/http";
 import crypto from "crypto";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
-import { normalizePhone, isValidNormalizedPhone } from "@/lib/phone";
+import { normalizePhone, isValidNormalizedPhone, mobileSignInEmail } from "@/lib/phone";
 import { isMsg91Configured, sendMobileOtpSms } from "@/lib/sms";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
@@ -57,30 +58,39 @@ export async function POST(req: Request) {
     : sha256Hex(`${normalizedPhone}:msg91:${crypto.randomBytes(32).toString("hex")}`);
   const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
-  let user = await prisma.user.findFirst({ where: { phone: normalizedPhone } });
+  const identity = {
+    email: mobileSignInEmail(normalizedPhone),
+    phone: normalizedPhone,
+    authProvider: "mobile_otp",
+    isActive: true,
+  };
+  const challenge = { otpCodeHash: challengeHash, otpExpiry };
+  let user = await prisma.user.findFirst({ where: identity, select: { id: true } });
   if (!user) {
-    const syntheticEmail = `mobile_${normalizedPhone.replace(/\+/g, "")}@travelone.local`;
-    user = await prisma.user.upsert({
-      where: { email: syntheticEmail },
-      update: { phone: normalizedPhone, otpCodeHash: challengeHash, otpExpiry },
-      create: {
-        email: syntheticEmail,
-        phone: normalizedPhone,
-        fullName: `Traveler ${normalizedPhone.slice(-4)}`,
-        authProvider: "mobile_otp",
-        role: "employee",
-        otpCodeHash: challengeHash,
-        otpExpiry,
-      },
-    });
-  } else {
-    if (!user.isActive) {
-      return NextResponse.json({ error: "Account is disabled." }, { status: 403 });
+    try {
+      user = await prisma.user.create({
+        data: {
+          ...identity,
+          ...challenge,
+          fullName: `Traveler ${normalizedPhone.slice(-4)}`,
+          role: "employee",
+        },
+        select: { id: true },
+      });
+    } catch (err) {
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") throw err;
+      user = await prisma.user.findFirst({ where: identity, select: { id: true } });
+      if (!user) {
+        return NextResponse.json(
+          { error: "Mobile sign-in is unavailable for this number. Use your existing sign-in method." },
+          { status: 409 }
+        );
+      }
     }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { otpCodeHash: challengeHash, otpExpiry },
-    });
+  }
+  const pending = await prisma.user.updateMany({ where: { ...identity, id: user.id }, data: challenge });
+  if (!pending.count) {
+    return NextResponse.json({ error: "Mobile sign-in is unavailable for this number." }, { status: 409 });
   }
 
   const sms = await sendMobileOtpSms({ phone: normalizedPhone, otp: otp ?? "" });

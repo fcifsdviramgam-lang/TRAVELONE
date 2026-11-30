@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAppOrigin } from "@/lib/app-origin";
 import {
   createSessionForUser,
   createTwoFactorChallengeToken,
@@ -14,8 +16,8 @@ import {
 } from "@/lib/google-oauth";
 
 export async function GET(req: Request) {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
   const url = new URL(req.url);
+  const baseUrl = getAppOrigin() || url.origin;
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthError = url.searchParams.get("error");
@@ -28,39 +30,39 @@ export async function GET(req: Request) {
     return NextResponse.redirect(new URL("/login?error=google_oauth_failed", baseUrl));
   }
 
-  const googleUser = await exchangeGoogleCodeForUser(code);
+  let googleUser;
+  try {
+    googleUser = await exchangeGoogleCodeForUser(code);
+  } catch {
+    return NextResponse.redirect(new URL("/login?error=google_oauth_failed", baseUrl));
+  }
   if (!googleUser || !googleUser.email_verified) {
     return NextResponse.redirect(new URL("/login?error=google_unverified", baseUrl));
   }
 
-  let user = await prisma.user.findFirst({
-    where: {
-      OR: [{ googleId: googleUser.sub }, { email: googleUser.email }],
-    },
-  });
+  let user = await prisma.user.findUnique({ where: { googleId: googleUser.sub } });
 
-  if (user) {
-    if (!user.isActive) {
-      return NextResponse.redirect(new URL("/login?error=account_disabled", baseUrl));
+  if (!user) {
+    try {
+      // The email on a pre-existing password account has no verified ownership.
+      user = await prisma.user.create({
+        data: {
+          email: googleUser.email,
+          googleId: googleUser.sub,
+          authProvider: "google",
+          fullName: googleUser.name,
+          role: "employee",
+          department: "General",
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") throw err;
+      user = await prisma.user.findUnique({ where: { googleId: googleUser.sub } });
+      if (!user) return NextResponse.redirect(new URL("/login?error=google_account_exists", baseUrl));
     }
-    user = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        googleId: googleUser.sub,
-        authProvider: user.passwordHash ? "hybrid" : "google",
-      },
-    });
-  } else {
-    user = await prisma.user.create({
-      data: {
-        email: googleUser.email,
-        googleId: googleUser.sub,
-        authProvider: "google",
-        fullName: googleUser.name,
-        role: "employee",
-        department: "General",
-      },
-    });
+  }
+  if (!user.isActive) {
+    return NextResponse.redirect(new URL("/login?error=account_disabled", baseUrl));
   }
 
   // High #4 Fix: Enforce TOTP 2FA even when signing in via Google OAuth

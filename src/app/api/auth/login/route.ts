@@ -10,9 +10,10 @@ import {
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { parseJsonBody } from "@/lib/http";
+import { sha256Hex } from "@/lib/crypto";
 
 const loginSchema = z.object({
-  email: z.string().email().toLowerCase(),
+  email: z.string().trim().email().max(254).toLowerCase(),
   password: z.string().min(1).max(128),
 });
 
@@ -29,19 +30,19 @@ export async function POST(req: Request) {
     const parsed = await parseJsonBody(req, loginSchema);
     if (parsed.error) return NextResponse.json({ error: "Invalid email or password" }, { status: parsed.error.status });
 
+    const accountLimit = await checkRateLimit(`login-email:${sha256Hex(parsed.data.email)}`, 12, 10 * 60 * 1000);
+    if (!accountLimit.allowed) {
+      return NextResponse.json({ error: "Too many sign-in attempts. Try again later." }, {
+        status: 429, headers: { "Retry-After": String(accountLimit.retryAfterSec) },
+      });
+    }
+
     const user = await prisma.user.findUnique({
       where: { email: parsed.data.email },
     });
 
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || !user.passwordHash) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
-    }
-
-    if (!user.passwordHash) {
-      return NextResponse.json(
-        { error: "This account uses Google Sign-In. Please click Continue with Google." },
-        { status: 401 }
-      );
     }
 
     const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
@@ -83,8 +84,8 @@ export async function POST(req: Request) {
         preferredLang: user.preferredLang,
       },
     });
-  } catch (err) {
-    console.error("Login error:", err);
+  } catch {
+    console.error("Sign-in failed.");
     return NextResponse.json({ error: "Login failed" }, { status: 500 });
   }
 }

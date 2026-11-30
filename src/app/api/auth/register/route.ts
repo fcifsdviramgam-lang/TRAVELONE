@@ -1,16 +1,19 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSessionForUser, setSessionCookie } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { parseJsonBody } from "@/lib/http";
+import { newPasswordSchema } from "@/lib/password-policy";
 
 const registerSchema = z.object({
   fullName: z.string().min(2, "Name must be at least 2 characters").max(120),
-  email: z.string().email("Invalid email address").toLowerCase(),
-  password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  email: z.string().trim().email("Invalid email address").max(254).toLowerCase()
+    .refine(email => !email.endsWith("@travelone.local"), "Use a valid email address for registration."),
+  password: newPasswordSchema,
   department: z.string().max(80).optional(),
 });
 
@@ -73,7 +76,10 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ user }, { status: 201 });
   } catch (err) {
-    console.error("Register error:", err);
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return NextResponse.json({ error: "An account with this email already exists." }, { status: 409 });
+    }
+    console.error("Registration failed.");
     return NextResponse.json({ error: "Registration failed" }, { status: 500 });
   }
 }

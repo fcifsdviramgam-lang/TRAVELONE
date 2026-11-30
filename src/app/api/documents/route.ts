@@ -13,6 +13,7 @@ import { parseMultipartFormData } from "@/lib/http";
 import { isSupportedImageMime, runVisionOcr } from "@/lib/ocr";
 import { getAppSettings } from "@/lib/settings";
 import { logAudit } from "@/lib/audit";
+import { documentReadFilter, internalDocumentSharingEnabled } from "@/lib/document-access";
 
 export async function GET(req: Request) {
   const modErr = await assertModuleEnabled("documents");
@@ -28,21 +29,11 @@ export async function GET(req: Request) {
   const q = searchParams.get("q")?.trim() || "";
   const category = searchParams.get("category")?.trim() || "";
 
-  const accessFilter = isElevatedRole(user.role)
-    ? {}
-    : {
-        OR: [
-          { ownerId: user.id },
-          { accessScope: "organization" },
-          { accessScope: "department", department: user.department },
-        ],
-      };
-
   const documents = await prisma.document.findMany({
     where: {
       deletedAt: null,
       AND: [
-        accessFilter,
+        documentReadFilter(user),
         ...(category ? [{ category }] : []),
         ...(q
           ? [
@@ -60,12 +51,16 @@ export async function GET(req: Request) {
     include: {
       trip: { select: { id: true, recordCode: true, title: true } },
       owner: { select: { fullName: true } },
-      versions: { orderBy: { versionNumber: "desc" } },
+      versions: {
+        select: { id: true, versionNumber: true, fileName: true, fileSizeBytes: true, createdAt: true, uploadedBy: true },
+        orderBy: { versionNumber: "desc" },
+      },
     },
     orderBy: { createdAt: "desc" },
   });
 
   return NextResponse.json({
+    sharingEnabled: internalDocumentSharingEnabled(),
     documents: documents.map((d) => ({
       id: d.id,
       title: d.title,
@@ -109,6 +104,9 @@ export async function POST(req: Request) {
     const title = String(formData.get("title") || file.name).trim().slice(0, 180);
     const category = String(formData.get("category") || "Ticket / Boarding Pass").trim();
     const accessScopeRaw = String(formData.get("accessScope") || "private");
+    if (accessScopeRaw !== "private" && !internalDocumentSharingEnabled()) {
+      return NextResponse.json({ error: "Document sharing is unavailable on this service." }, { status: 422 });
+    }
     const accessScope = ["private", "department", "organization"].includes(accessScopeRaw)
       ? accessScopeRaw
       : "private";

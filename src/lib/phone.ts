@@ -1,6 +1,6 @@
 /**
  * Normalizes Indian & international phone numbers consistently to E.164-like form
- * so profile edits and Mobile OTP sign-in always resolve to the same account.
+ * for contact details and mobile sign-in.
  */
 export function normalizePhone(raw: string): string {
   const digitsAndPlus = raw.trim().replace(/[^0-9+]/g, "");
@@ -19,4 +19,8 @@ export function normalizePhone(raw: string): string {
 
 export function isValidNormalizedPhone(phone: string): boolean {
   return /^\+\d{10,15}$/.test(phone);
+}
+
+export function mobileSignInEmail(phone: string): string {
+  return `mobile_${phone.slice(1)}@travelone.local`;
 }

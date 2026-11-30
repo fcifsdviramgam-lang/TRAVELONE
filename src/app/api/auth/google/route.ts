@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { randomTokenHex } from "@/lib/crypto";
+import { getAppOrigin } from "@/lib/app-origin";
 import {
   isGoogleOAuthConfigured,
   buildGoogleAuthUrl,
   GOOGLE_OAUTH_STATE_COOKIE,
 } from "@/lib/google-oauth";
 
-export async function GET() {
+export async function GET(req: Request) {
   if (!isGoogleOAuthConfigured()) {
     return NextResponse.redirect(
-      new URL("/login?error=google_not_configured", process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000")
+      new URL("/login?error=google_not_configured", getAppOrigin() || req.url)
     );
   }
 

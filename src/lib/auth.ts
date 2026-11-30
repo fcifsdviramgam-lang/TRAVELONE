@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { sha256Hex } from "@/lib/crypto";
@@ -100,10 +101,12 @@ function getSecretKey(): Uint8Array {
 export async function createSessionForUser(
   userId: string,
   role: string,
-  userAgent?: string | null
+  userAgent?: string | null,
+  sessionId?: string,
 ): Promise<string> {
   const token = await new SignJWT({ sub: userId, role })
     .setProtectedHeader({ alg: "HS256" })
+    .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime("7d")
     .sign(getSecretKey());
@@ -111,6 +114,7 @@ export async function createSessionForUser(
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   await prisma.userSession.create({
     data: {
+      ...(sessionId ? { id: sessionId } : {}),
       userId,
       tokenHash: sha256Hex(token),
       userAgent: (userAgent || "Web Browser").slice(0, 240),
@@ -124,18 +128,19 @@ export async function createSessionForUser(
 export async function createTwoFactorChallengeToken(userId: string): Promise<string> {
   return new SignJWT({ sub: userId, purpose: "2fa_challenge" })
     .setProtectedHeader({ alg: "HS256" })
+    .setJti(randomUUID())
     .setIssuedAt()
     .setExpirationTime("5m")
     .sign(getSecretKey());
 }
 
-export async function verifyTwoFactorChallengeToken(token: string): Promise<string | null> {
+export async function verifyTwoFactorChallengeToken(token: string): Promise<{ userId: string; id: string } | null> {
   try {
     const { payload } = await jwtVerify(token, getSecretKey());
-    if (payload.purpose !== "2fa_challenge" || typeof payload.sub !== "string") {
+    if (payload.purpose !== "2fa_challenge" || typeof payload.sub !== "string" || typeof payload.jti !== "string") {
       return null;
     }
-    return payload.sub;
+    return { userId: payload.sub, id: payload.jti };
   } catch {
     return null;
   }
@@ -152,11 +157,13 @@ export async function setPendingTwoFactorCookie(challengeToken: string) {
   });
 }
 
-export async function getAndClearPendingTwoFactorCookie(): Promise<string | null> {
+export async function getPendingTwoFactorCookie(): Promise<string | null> {
   const cookieStore = await cookies();
-  const val = cookieStore.get(PENDING_2FA_COOKIE)?.value || null;
-  if (val) cookieStore.delete(PENDING_2FA_COOKIE);
-  return val;
+  return cookieStore.get(PENDING_2FA_COOKIE)?.value || null;
+}
+
+export async function clearPendingTwoFactorCookie() {
+  (await cookies()).delete(PENDING_2FA_COOKIE);
 }
 
 export async function setSessionCookie(token: string) {
