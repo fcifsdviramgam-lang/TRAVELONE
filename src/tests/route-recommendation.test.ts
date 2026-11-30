@@ -88,6 +88,23 @@ describe("recommendations based only on signed planner options", () => {
     expect(getSettings).not.toHaveBeenCalled();
   });
 
+  it("uses the rules-based pick when AI is enabled but no provider key is configured", async () => {
+    const token = signRecommendation(journeys)!;
+    vi.stubEnv("PLANNER_MODEL_ENABLED", "true");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    currentUser.mockResolvedValue({ id: "test-user", role: "employee" });
+    getSettings.mockResolvedValue({
+      ai_config: { provider: "gemini", model: "gemini-2.5-flash", monthlyTokenLimitPerUser: 4000, usdToInrRate: 85 },
+      enabled_modules: { ai: true },
+    });
+    const model = vi.fn();
+    vi.stubGlobal("fetch", model);
+
+    expect(await (await ask(token)).json()).toMatchObject({ source: "rules" });
+    expect(aggregate).not.toHaveBeenCalled();
+    expect(model).not.toHaveBeenCalled();
+  });
+
   it("uses the opted-in provider for authorized balanced comparisons and records only usage metadata", async () => {
     const token = signRecommendation(journeys)!;
     vi.stubEnv("PLANNER_MODEL_ENABLED", "true");
