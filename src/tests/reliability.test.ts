@@ -5,6 +5,8 @@ import { sendPasswordResetEmail } from "@/lib/email";
 import { exchangeGoogleCodeForUser } from "@/lib/google-oauth";
 import { resolveAvailabilityIndicator } from "@/lib/providers/registry";
 import { fetchDestinationWeather } from "@/lib/weather";
+import { authenticator } from "otplib";
+import { verifyAuthenticatorCode } from "@/lib/totp";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -14,6 +16,16 @@ afterEach(() => {
 });
 
 describe("production safety and AI reliability", () => {
+  it("allows an authenticator code immediately after the clock rolls over", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T10:01:00Z"));
+    const secret = authenticator.generateSecret();
+    const previous = authenticator.clone({ epoch: Date.now() - 1000 }).generate(secret);
+    const expired = authenticator.clone({ epoch: Date.now() - 31_000 }).generate(secret);
+    expect(verifyAuthenticatorCode(previous, secret)).toBe(true);
+    expect(verifyAuthenticatorCode(expired, secret)).toBe(false);
+  });
+
   it("reads Indian dates and carries explicit passenger constraints through revisions", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T20:00:00Z"));

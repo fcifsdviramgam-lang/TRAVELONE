@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { parseJsonBody } from "@/lib/http";
-import { authenticator } from "otplib";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +13,7 @@ import {
 import { decryptSecret } from "@/lib/crypto";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { verifyAuthenticatorCode } from "@/lib/totp";
 
 const schema = z.object({
   challengeToken: z.string().min(10).optional(),
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
   }
 
   const secret = decryptSecret(user.twoFactorSecretEnc);
-  if (!authenticator.verify({ token: parsed.data.code, secret })) {
+  if (!verifyAuthenticatorCode(parsed.data.code, secret)) {
     return NextResponse.json({ error: "Invalid 6-digit authenticator code" }, { status: 401 });
   }
 
