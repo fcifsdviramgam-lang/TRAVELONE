@@ -56,6 +56,9 @@ export async function POST(req: Request) {
     where: { idempotencyKey: idemKey },
   });
   if (existingOrder) {
+    if (existingOrder.userId !== user.id || existingOrder.approvalId !== approval.id || existingOrder.tripRequestId !== d.tripRequestId) {
+      return NextResponse.json({ error: "Payment request conflicts with an existing request." }, { status: 409 });
+    }
     return NextResponse.json({
       paymentOrder: {
         ...existingOrder,
