@@ -1,0 +1,1 @@
+{"name":"fci-hostinger-frontend","version":"1.0.0","private":true,"engines":{"node":"22.x"},"scripts":{"start":"node server.cjs","build":"node --check server.cjs"},"dependencies":{"ws":"8.23.1"}}
