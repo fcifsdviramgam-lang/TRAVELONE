@@ -1,0 +1,82 @@
+diff --git a/frontend/src/__tests__/freshStartStorage.test.ts b/frontend/src/__tests__/freshStartStorage.test.ts
+new file mode 100644
+index 0000000..c3a1a0d
+--- /dev/null
++++ b/frontend/src/__tests__/freshStartStorage.test.ts
+@@ -0,0 +1,25 @@
++// @vitest-environment jsdom
++import { beforeEach, expect, it } from 'vitest';
++import { getToken, setToken } from '../services/api';
++import { enqueueOfflineItem, getLastQuickSelection, getOfflineQueue, setOfflineOwner } from '../services/offlineQueue';
++
++beforeEach(() => localStorage.clear());
++
++it('preserves old browser data without offering it to the fresh database', () => {
++  const original = {
++    fci_ht_jwt_token: 'old-installation-session',
++    fci_ht_offline_owner_v1: '1',
++    fci_ht_offline_queue_v1: JSON.stringify([{ id: 'old-draft', ownerId: '1', endpoint: '/api/v1/operations/transactions', method: 'POST', payload: { actual_bags: 50 } }]),
++    fci_ht_last_quick_selection_v1: JSON.stringify({ depot_id: 99 }),
++  };
++  for (const [key, value] of Object.entries(original)) localStorage.setItem(key, value);
++  setOfflineOwner(1);
++  expect(getToken()).toBeNull();
++  expect(getOfflineQueue()).toEqual([]);
++  expect(getLastQuickSelection()).toBeNull();
++  setToken('fresh-installation-session');
++  enqueueOfflineItem({ endpoint: '/api/v1/operations/transactions', method: 'POST', payload: { actual_bags: 10 }, label: 'Synthetic fresh draft' });
++  expect(getToken()).toBe('fresh-installation-session');
++  expect(getOfflineQueue()).toHaveLength(1);
++  for (const [key, value] of Object.entries(original)) expect(localStorage.getItem(key)).toBe(value);
++});
+diff --git a/frontend/src/__tests__/offlineQueue.test.ts b/frontend/src/__tests__/offlineQueue.test.ts
+index 43808de..3f97491 100644
+--- a/frontend/src/__tests__/offlineQueue.test.ts
++++ b/frontend/src/__tests__/offlineQueue.test.ts
+@@ -1,5 +1,6 @@
+ import { describe, it, expect, beforeEach } from "vitest";
+ import { t } from "../i18n/translations";
++import { setOfflineOwner } from "../services/offlineQueue";
+ 
+ describe("Bilingual EN/Hindi Translations", () => {
+   it("resolves English and Hindi labels cleanly", () => {
+@@ -26,8 +27,8 @@ describe("Offline Queue Idempotency Logic", () => {
+         delete store[k];
+       },
+     };
+-    delete store["fci_ht_offline_queue_v1"];
+-    store['fci_ht_offline_owner_v1'] = '1';
++    for (const key of Object.keys(store)) delete store[key];
++    setOfflineOwner(1);
+   });
+ 
+   it("enqueues offline transactions with unique idempotency keys and removes them after sync", async () => {
+diff --git a/frontend/src/services/api.ts b/frontend/src/services/api.ts
+index b831d92..ea8e52a 100644
+--- a/frontend/src/services/api.ts
++++ b/frontend/src/services/api.ts
+@@ -1,6 +1,6 @@
+ import { enqueueOfflineItem, getOfflineQueue, removeOfflineItem } from "./offlineQueue";
+ 
+-const TOKEN_KEY = "fci_ht_jwt_token";
++const TOKEN_KEY = "ketan365_fresh_20261212_fci_ht_jwt_token";
+ 
+ export function getToken(): string | null {
+   return localStorage.getItem(TOKEN_KEY);
+diff --git a/frontend/src/services/offlineQueue.ts b/frontend/src/services/offlineQueue.ts
+index 530ce07..ddecbba 100644
+--- a/frontend/src/services/offlineQueue.ts
++++ b/frontend/src/services/offlineQueue.ts
+@@ -1,8 +1,9 @@
+ import { OfflineDraftItem } from "../types";
+ 
+-const QUEUE_KEY = "fci_ht_offline_queue_v1";
+-const LAST_SEL_KEY = "fci_ht_last_quick_selection_v1";
+-const OWNER_KEY = 'fci_ht_offline_owner_v1';
++// A fresh database must not reuse a previous installation's browser drafts.
++const QUEUE_KEY = "ketan365_fresh_20261212_fci_ht_offline_queue_v1";
++const LAST_SEL_KEY = "ketan365_fresh_20261212_fci_ht_last_quick_selection_v1";
++const OWNER_KEY = 'ketan365_fresh_20261212_fci_ht_offline_owner_v1';
+ 
+ export function setOfflineOwner(id: number | null): void {
+   if (id === null) localStorage.removeItem(OWNER_KEY);
