@@ -1,0 +1,5 @@
+.private-*/
+.unpack-*/
+.env*
+*.zip
+node_modules/

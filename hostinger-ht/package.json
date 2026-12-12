@@ -1,1 +1,1 @@
-{"name":"fci-hostinger-frontend","version":"1.0.0","private":true,"engines":{"node":"22.x"},"scripts":{"start":"node server.cjs","build":"node --check server.cjs"},"dependencies":{"ws":"8.23.1"}}
+{"name":"fci-hostinger-frontend","version":"1.0.0","private":true,"engines":{"node":"22.x"},"scripts":{"start":"node server.cjs","build":"node --check server.cjs"},"dependencies":{"@tesseract.js-data/eng":"1.0.0","bcryptjs":"3.0.3","express":"5.3.0","fflate":"0.8.2","pyodide":"314.0.8","tesseract.js":"7.0.0","ws":"8.23.1"}}

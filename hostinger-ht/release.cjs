@@ -1,0 +1,36 @@
+'use strict';
+// The release lives in the site's private storage. Verify it before loading any code.
+const fs = require('node:fs');
+const path = require('node:path');
+const {createHash} = require('node:crypto');
+const {unzipSync} = require('fflate');
+const filename = 'ketan365_20261212_160143.zip';
+const digest = 'e9aefd9d1c5f8f1e0c37d7b40ed979f26b72b66d24d1709764e5ea2fa6e43f1d';
+
+function unpack(storage) {
+  const archive = fs.readFileSync(path.join(storage, filename));
+  if (createHash('sha256').update(archive).digest('hex') !== digest)
+    throw new Error('Release digest mismatch');
+  const dest = path.join(__dirname,'.private-'+digest.slice(0,16));
+  if (!fs.existsSync(dest)) {
+    const tmp = fs.mkdtempSync(path.join(__dirname,'.unpack-'));
+    for (const [name, content] of Object.entries(unzipSync(archive))) {
+      if (name.endsWith('/')) continue;
+      const file = path.resolve(tmp,name);
+      if (!file.startsWith(tmp+path.sep)) throw new Error('Invalid path');
+      fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+      fs.writeFileSync(file, content,{mode:0o600,flag:'wx'});
+    }
+    try { fs.renameSync(tmp,dest); }
+    catch(err) { if (!fs.existsSync(dest)) throw err; }
+  }
+  return dest;
+}
+
+function start() {
+  const storage = path.resolve(fs.realpathSync(__dirname),'../../..');
+  const dir = unpack(storage);
+  const {application,config} = require(path.join(dir,'server.cjs'));
+  return application(config(process.env));
+}
+module.exports = {start,unpack};

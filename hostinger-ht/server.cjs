@@ -116,5 +116,19 @@ function createGateway(config, root) {
 module.exports = {createGateway};
 {
   const config = JSON.parse(fs.readFileSync(path.join(__dirname,'gateway-config.json'),'utf8'));
-  createGateway(config,__dirname).listen(Number(process.env.PORT || 3000),'0.0.0.0',()=>console.log(`${config.app} frontend gateway ready`));
+  const gateway = createGateway(config,__dirname);
+  const previous = gateway.listeners('request')[0];
+  let local;
+  try { local = require('./release.cjs').start(); }
+  catch(err) { console.error('Private release preparation failed',err.code || err.name); }
+  gateway.removeListener('request',previous);
+  gateway.on('request',(req,res)=>{
+    if(req.url==='/_hostinger/check' && req.method==='GET') {
+      if(!local) return res.writeHead(503,{'Cache-Control':'no-store'}).end('Release unavailable');
+      req.url='/health';
+      return local.app(req,res);
+    }
+    return previous(req,res);
+  });
+  gateway.listen(Number(process.env.PORT || 3000),'0.0.0.0');
 }
