@@ -41,3 +41,11 @@ form interception is needed. The gang view uses the transaction work date,
 includes pending work, excludes cancellations and counts handling, not stock.
 The report withholds totals on an incomplete load. Keep the previous private
 release and any site-specific customizations for rollback.
+
+## Workspaces 1.1.0
+
+Use the verified private 1.1.0 release. The earlier minimal-entry patches refer to the previous version only. This version introduces workspace-aware tables. At the first start the upgrade checks the existing owner and migration revision. It copies the main workspace rows and original IDs in dependency order in one transaction. The old tables stay untouched. Each restart checks the owner marker before serving the API.
+
+Access to administrator management requires the original owner. New administrators start with an independent workspace and default settings. The application requires unique login names. Business codes and retry keys are local to each workspace.
+
+Verify the two health routes, the served index and the protected workspace route after deployment. After new writes, do not redeploy a pre-workspace build without reconciling changes. Older builds read the original snapshot.
