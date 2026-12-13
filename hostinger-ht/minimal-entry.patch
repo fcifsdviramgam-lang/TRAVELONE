@@ -1,0 +1,1846 @@
+--- a/frontend/index.html
++++ b/frontend/index.html
+@@ -2,7 +2,7 @@
+ <html lang="en">
+   <head>
+     <meta charset="UTF-8" />
+-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
++    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+     <meta name="theme-color" content="#164437" />
+     <link rel="manifest" href="/manifest.json" />
+     <title>H&amp;T Contract of FCI</title>
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -1,3 +1,4 @@
++import { GangTruckReports } from "./components/GangTruckReports";
+ import React, { useCallback, useEffect, useRef, useState } from "react";
+ import { apiFetch, getToken, setToken, syncOfflineQueue } from "./services/api";
+ import { getOfflineQueue, setOfflineOwner } from "./services/offlineQueue";
+@@ -174,6 +175,7 @@
+       onRefreshAccess={() => void handleRefreshAccess()}
+       refreshingAccess={refreshingAccess}
+     >
++      <GangTruckReports key={user.id + "-" + accessVersion} />
+       {accessError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{accessError}</p>}
+       {activeTab === "dashboard" && <DashboardPage user={user} masters={masters} lang={lang} />}
+       {activeTab === "receipt" && (
+--- /dev/null
++++ b/frontend/src/__tests__/liveFeatures.test.tsx
+@@ -0,0 +1,55 @@
++// @vitest-environment jsdom
++import {afterEach,expect,it,vi} from "vitest";
++import {cleanup,fireEvent,render,screen,renderHook,act} from "@testing-library/react";
++import {GangTruckReports,loadItems,summarize} from "../components/GangTruckReports";
++import {apiFetch} from "../services/api";
++import {useSuggestedCode,workPeriod} from "../services/entry";
++vi.mock("../services/api",()=>({apiFetch:vi.fn()}));
++const api=vi.mocked(apiFetch);
++afterEach(()=>{cleanup();api.mockReset();});
++const ops=Array.from({length:43},(_,id)=>({id,operation_number:"REC-"+id,operation_date:"2026-01-01",operation_kind:"RECEIPT"}));
++const active={gang_code:"G001",gang_id:2,planned_bags:20,actual_bags:18,transaction_date:"2026-02-02",activity_name:"Stacking",approval_status:"APPROVED"};
++it("covers all 43 operations by work date and filters totals consistently",async()=>{
++  api.mockImplementation(async path=>path.endsWith("/operations")?ops:path.endsWith("/gangs")?[{id:2,gang_name:"Group"}]:
++    [active,{...active,approval_status:"CANCELLED"}]);
++  const items=await loadItems(true,new AbortController().signal);
++  expect(items).toHaveLength(43);
++  const all=summarize(items,true,"2026-02-01","2026-02-03","");
++  expect(all.totals).toEqual([["G001 — Group",43,43,860,774]]);
++  const filtered=summarize(items,true,"2026-02-02","2026-02-02","REC-42");
++  expect(filtered.totals).toEqual([["G001 — Group",1,1,20,18]]);
++  expect(filtered.lines).toHaveLength(1);
++  expect(summarize(items,true,"","2026-01-31","").lines).toHaveLength(0);
++});
++it("does not offer partial exports if a movement could not load",async()=>{
++  api.mockImplementation(async path=>{
++    if(path.endsWith("/operations")) return ops;
++    if(path.endsWith("/gangs")) return [];
++    if(path.endsWith("/1/transactions")) throw Error("Disconnected");
++    return [active];
++  });
++  render(<GangTruckReports/>);
++  fireEvent.click(screen.getByText("Gang & Truck Reports"));
++  await screen.findByRole("alert");
++  expect((screen.getByText("Export CSV") as HTMLButtonElement).disabled).toBe(true);
++  fireEvent.click(screen.getByText("×")); expect(screen.queryByRole("dialog")).toBeNull();
++});
++it("keeps completed trips, open trips and actual bag counts distinct",async()=>{
++  const trip={truck_id:1,truck_number:"A123",operation_id:0,status:"TRIP_COMPLETED",bags_loaded:10,bags_unloaded:9,trip_date:"2026-01-03"};
++  api.mockImplementation(async path=>path.endsWith("/operations")?ops:path.endsWith("/trucks")?[{id:1,driver_name:"Driver"}]:
++    [trip,{...trip,status:"IN_TRANSIT",bags_unloaded:0},{...trip,status:"CANCELLED"}]);
++  const items=await loadItems(false,new AbortController().signal);
++  const r=summarize(items,false,"2026-01-03","2026-01-03","driver");
++  expect(r.lines[0].slice(0,7)).toEqual(["A123","Driver",2,1,1,20,9]);
++});
++it("provides calendar and fortnight shortcuts across leap year boundaries",()=>{
++  expect(workPeriod("16th-End","2024-02-01")).toEqual(["2024-02-16","2024-02-29"]);
++  expect(workPeriod("Full Month","2026-12-13")).toEqual(["2026-12-01","2026-12-31"]);
++  expect(workPeriod("1st-15th","2026-12-13")).toEqual(["2026-12-01","2026-12-15"]);
++});
++it("respects manual master codes",()=>{
++  const {result,rerender}=renderHook(name=>useSuggestedCode(name),{initialProps:"Depot West"});
++  expect(result.current[0]).toBe("DEP-WES");
++  act(()=>result.current[1]("D123")); rerender("Depot East");
++  expect(result.current[0]).toBe("D123");
++});
+--- /dev/null
++++ b/frontend/src/__tests__/minimalEntry.test.tsx
+@@ -0,0 +1,109 @@
++// @vitest-environment jsdom
++import { afterEach, beforeEach, expect, it, vi } from "vitest";
++import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
++import { BillManagementPage, WorkslipManagementPage } from "../pages/AdminBillingPage";
++import { LabourManagementPage, TruckManagementPage } from "../pages/LabourTruckPage";
++import { ReportsMISPage, UserManagementPage } from "../pages/AdminGovernancePage";
++import { apiFetch } from "../services/api";
++import { todayIst, useOperationFields, workflowInput } from "../services/entry";
++import type { MasterBundle } from "../types";
++
++vi.mock("../services/api", () => ({ apiFetch: vi.fn(), downloadFile: vi.fn() }));
++const api = vi.mocked(apiFetch);
++const contract = { id: 1, contract_number: "HT1", contractor_id: 2, contractor_name: "Agency", depot_id: 3,
++  commencement_date: "2026-01-01", expiry_date: "2026-12-31", default_gst_percent: "5", default_tds_percent: "2", rounding_rule: "NEAREST_PAISA", contract_type: "HTC" };
++const masters: MasterBundle = { contracts: [contract], contractors: [{id: 2, code: "C", name: "Agency"}],
++  commodities: [{ id: 4, name: "Wheat", code: "W", default_bag_weight_kg: "50" }],
++  depots: [{id: 3, code: "D", name: "Depot"}], sidings: [], activityTypes: [], godowns: [] };
++const slip = {id: 6, workslip_number: "WS06", period_from: "2026-02-01", period_to: "2026-02-02", total_amount: "400",
++  contract_id: 1, contractor_id: 2, depot_id: 3, contractor_name: "Agency", depot_name: "Depot", contract_number: "HT1"};
++const data: Record<string, unknown> = {
++  "/api/v1/workslips?status=APPROVED": [slip, {...slip,id:7,workslip_number:"WS07",period_to:"2026-02-06"},
++    {...slip,id:8,workslip_number:"WS08", depot_id: 9}],
++  "/api/v1/operations": [{id:10, operation_number:"ISS10", operation_kind:"ISSUE", commodity_id:4, commodity_name:"Wheat",
++    depot_name:"Depot", contractor_id:2, destination:"Store"}, {id:11, operation_number:"Locked", is_locked:true}],
++  "/api/v1/trucks": [{id:11,registration_number:"A123", contractor_id:2,status:"AVAILABLE"},
++    {id:12,registration_number:"B123", contractor_id:2,status:"IN_TRANSIT"},{id:13,registration_number:"C123",contractor_id:5,status:"AVAILABLE"}],
++  "/api/v1/labour/gangs": [{id:1,gang_code:"G1",contractor_id:2,availability_status:"AVAILABLE"},{id:2,gang_code:"G2",contractor_id:5,availability_status:"AVAILABLE"}],
++  "/api/v1/reports/daily_receipt?page=1": {title:"Today",headers:[],rows:[],total_count:0,page:1,page_size:50},
++};
++const input = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
++function posted(path: string) {
++  const call = api.mock.calls.find(([url, opts]) => url===path && opts?.method === "POST");
++  return call && JSON.parse(String(call[1]?.body));
++}
++beforeEach(() => {
++  api.mockReset();
++  api.mockImplementation(async (path,opts) => opts?.method === "POST" ? {} :
++    path.startsWith("/api/v1/reports/") ? data["/api/v1/reports/daily_receipt?page=1"] : data[path] || []);
++});
++afterEach(() => { cleanup(); vi.restoreAllMocks(); });
++it("dates the entry in India at the UTC day boundary", () => {
++  expect(todayIst(new Date("2026-11-30T18:30:00Z"))).toBe("2026-12-01");
++});
++it("chooses the only valid contract but leaves an ambiguous date open", () => {
++  const extra = {...contract,id:99,commencement_date:"2026-07-01"};
++  const {result,rerender}=renderHook(day=>useOperationFields({...masters,contracts:[contract,extra]},day),{initialProps:"2026-02-01"});
++  expect(result.current).toMatchObject({contractId:"1",commodityId:"4",depotId:"3"});
++  rerender("2026-07-01"); expect(result.current.contractId).toBe("");
++  rerender("2027-01-01"); expect(result.current.contractId).toBe("");
++});
++it("requires a reason when returning work, without prompting for submission", () => {
++  const prompt = vi.spyOn(window,"prompt").mockReturnValueOnce(" ").mockReturnValueOnce(" Fix count ");
++  expect(workflowInput("RETURNED")).toBeNull();
++  expect(workflowInput("RETURNED")).toEqual({action:"RETURNED",remarks:"Fix count"});
++  expect(workflowInput("SUBMITTED")).toEqual({action:"SUBMITTED"}); expect(prompt).toHaveBeenCalledTimes(2);
++});
++it("generates a single-day workslip using the contract's contractor and depot",async()=>{
++  render(<WorkslipManagementPage masters={masters} />);
++  fireEvent.change(input("Work from"), {target:{value:"2026-03-01"}});
++  expect(input("Work to").value).toBe("2026-03-01");
++  fireEvent.click(screen.getByText("Generate Workslip"));
++  await screen.findByText(/Generated/);
++  expect(posted("/api/v1/workslips/generate")).toMatchObject({contractor_id:2,depot_id:3,contract_id:1,period_to:"2026-03-01",period_from:"2026-03-01"});
++});
++it("uses approved workslip periods, disallows mixed depots and defers unedited taxes to the contract",async()=>{
++  render(<BillManagementPage masters={masters}/>);
++  fireEvent.click(await screen.findByText("WS06"));
++  expect(input("GST %").value).toBe("5"); expect(input("TDS %").value).toBe("2");
++  expect((screen.getAllByRole("checkbox")[2] as HTMLInputElement).disabled).toBe(true);
++  fireEvent.click(screen.getByText("WS07"));
++  fireEvent.click(screen.getByText("Generate Bill"));
++  await screen.findByText(/Generated Bill/);
++  const body=posted("/api/v1/bills/generate");
++  expect(body).toMatchObject({contractor_id:2,contract_id:1,depot_id:3,workslip_ids:[6,7],billing_period_from:"2026-02-01",billing_period_to:"2026-02-06"});
++  expect(body.gst_percent).toBeUndefined(); expect(body.tds_percent).toBeUndefined();
++});
++it("clears overrides with the selection and honors an explicit zero", async()=>{
++  render(<BillManagementPage masters={masters}/>);
++  fireEvent.click(await screen.findByText("WS06"));
++  fireEvent.change(input("GST %"),{target:{value:"9"}});
++  fireEvent.click(screen.getByText("Clear selection")); fireEvent.click(screen.getByText("WS07"));
++  expect(input("GST %").value).toBe("5");
++  fireEvent.change(input("GST %"),{target:{value:"0"}});
++  fireEvent.click(screen.getByText("Generate Bill")); await screen.findByText(/Generated Bill/);
++  expect(posted("/api/v1/bills/generate").gst_percent).toBe("0");
++});
++it("needs just loaded bags when there is one open operation with a route and one available truck",async()=>{
++  render(<TruckManagementPage masters={masters} canImport={false} />);
++  await screen.findByText("A123"); expect(screen.queryByText("B123")).toBeNull(); expect(screen.queryByText("C123")).toBeNull();
++  fireEvent.change(input("Bags loaded"),{target:{value:"52"}});
++  fireEvent.click(screen.getByText("Save Trip")); await screen.findByText(/Logged trip/);
++  expect(posted("/api/v1/trucks/trips")).toMatchObject({truck_id:11,operation_id:10,commodity_id:4,source_location:"Depot",destination_location:"Store",bags_loaded:52,status:"IN_TRANSIT"});
++});
++it("fills the contractor by gang and clears an incompatible gang on switch",async()=>{
++  render(<LabourManagementPage masters={{...masters,contractors:[...masters.contractors,{id:5,code:"B",name:"Other"}]}}/>);
++  await waitFor(()=>expect(input("Labour gang").children.length).toBe(3));
++  fireEvent.change(input("Labour gang"),{target:{value:"1"}}); expect(input("Labour contractor").value).toBe("2");
++  fireEvent.change(input("Labour contractor"),{target:{value:"5"}}); expect(input("Labour gang").value).toBe("");
++});
++it("fills the only depot when creating a field account",async()=>{
++  render(<UserManagementPage masters={masters}/>);
++  await waitFor(()=>expect(input("Assigned depot").value).toBe("3"));
++});
++it("runs a month-to-date report with one click",async()=>{
++  render(<ReportsMISPage/>);
++  await waitFor(()=>expect((screen.getByText("This month") as HTMLButtonElement).disabled).toBe(false));
++  fireEvent.click(screen.getByText("This month"));
++  await waitFor(()=>expect(api.mock.calls[api.mock.calls.length-1]?.[0]).toContain("date_from="+todayIst().slice(0,7)+"-01&date_to="+todayIst()));
++});
+--- a/frontend/src/components/AddContractForm.tsx
++++ b/frontend/src/components/AddContractForm.tsx
+@@ -1,13 +1,16 @@
++import { onlyId } from "../services/entry";
+ import { useRef, useState, type FormEvent } from "react";
+ import { apiFetch } from "../services/api";
+ import type { MasterBundle } from "../types";
+ 
+ const blank = { contract_number: "", contractor_id: "", depot_id: "", contract_type: "HTC",
+-  commencement_date: "", expiry_date: "", work_order_reference: "" };
++  commencement_date: "", expiry_date: "", work_order_reference: "", default_gst_percent: "0", default_tds_percent: "0" };
+ const field = "block w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm";
+ 
+ export function AddContractForm({ masters, onSaved }: { masters: MasterBundle; onSaved: () => Promise<void> | void }) {
+-  const [form, setForm] = useState(blank);
++  const [draft, setForm] = useState(blank);
++  const form = { ...draft, contractor_id: draft.contractor_id || onlyId(masters.contractors),
++    depot_id: draft.depot_id || onlyId(masters.depots) };
+   const [busy, setBusy] = useState(false);
+   const [problem, setProblem] = useState("");
+   const [notice, setNotice] = useState("");
+@@ -68,6 +71,13 @@
+         <label className="text-xs font-medium text-slate-700">Commencement date<input type="date" required className={field} value={form.commencement_date} onChange={(e) => set("commencement_date", e.target.value)} /></label>
+         <label className="text-xs font-medium text-slate-700">Expiry date<input type="date" required min={form.commencement_date || undefined} className={field} value={form.expiry_date} onChange={(e) => set("expiry_date", e.target.value)} /></label>
+         <label className="text-xs font-medium text-slate-700 sm:col-span-2">Work order reference (optional)<input className={field} maxLength={120} value={form.work_order_reference} onChange={(e) => set("work_order_reference", e.target.value)} /></label>
++        <details className="sm:col-span-2 text-sm">
++          <summary className="cursor-pointer">Billing defaults · GST {form.default_gst_percent}% · TDS {form.default_tds_percent}%</summary>
++          <div className="grid grid-cols-2 gap-3 mt-2">
++            <label>GST %<input required className={field} type="number" min="0" max="100" step="0.001" value={form.default_gst_percent} onChange={e => set("default_gst_percent", e.target.value)} /></label>
++            <label>TDS %<input required className={field} type="number" min="0" max="100" step="0.001" value={form.default_tds_percent} onChange={e => set("default_tds_percent", e.target.value)} /></label>
++          </div>
++        </details>
+         <button type="submit" className="touch-btn bg-fci-700 text-white text-sm sm:col-span-2">{busy ? "Saving…" : "Save Contract"}</button>
+       </fieldset>
+       {problem && <p role="alert" className="text-sm text-red-700">{problem}</p>}
+--- /dev/null
++++ b/frontend/src/components/GangTruckReports.tsx
+@@ -0,0 +1,148 @@
++import { useEffect, useState } from "react";
++import { createPortal } from "react-dom";
++import { apiFetch } from "../services/api";
++import { todayIst } from "../services/entry";
++import "../reports.css";
++
++type Op = {id:number; operation_number:string; operation_kind:string; operation_date:string; depot_name:string};
++type Work = {transaction_date:string; approval_status:string; gang_id:number; gang_code:string; activity_name:string;
++  activity_code:string; planned_bags:number; actual_bags:number};
++type Trip = {trip_date:string; truck_number:string; truck_id:number; operation_id:number; status:string; bags_loaded:number; bags_unloaded:number};
++type Item = {date:string; name:string; info:string; op:string; planned:number; actual:number; done:boolean};
++type Row = (string|number)[];
++function label(op?:Op) {
++  return op ? [op.operation_kind, op.operation_number, op.operation_date, op.depot_name].filter(Boolean).join(" · ") : "";
++}
++
++export async function loadItems(gangs:boolean, signal:AbortSignal):Promise<Item[]> {
++  const get = <T,>(path:string) => apiFetch<T[]>("/api/v1/"+path, {signal,cache:"no-store"});
++  const ops = await get<Op>("operations");
++  if (!gangs) {
++    const [trips, trucks] = await Promise.all([get<Trip>("trucks/trips"),get<{id:number;driver_name:string}>("trucks")]);
++    const drivers = new Map(trucks.map(t=>[t.id,t.driver_name]));
++    const movements = new Map(ops.map(op=>[op.id,label(op)]));
++    return trips.filter(t=>t.status !== "CANCELLED").map(t=>({
++      date:t.trip_date,name:t.truck_number || "Truck "+t.truck_id,info:drivers.get(t.truck_id)||"—",
++      op:movements.get(t.operation_id)||"Operation "+t.operation_id,planned:t.bags_loaded,actual:t.bags_unloaded,
++      done:t.status === "TRIP_COMPLETED",
++    }));
++  }
++  const names = new Map((await get<{id:number;gang_name:string}>("labour/gangs")).map(g=>[g.id,g.gang_name]));
++  const items:Item[]=[];
++  // A movement can span multiple work dates. Limit simultaneous requests, never the number of operations.
++  for (let i=0;i<ops.length;i+=3) {
++    if (signal.aborted) return [];
++    await Promise.all(ops.slice(i,i+3).map(async op=>{
++      const rows=await get<Work>(`operations/${op.id}/transactions`);
++      for (const tx of rows) {
++        if (tx.approval_status==="CANCELLED") continue;
++        items.push({date:tx.transaction_date || op.operation_date,op:label(op),info:tx.activity_name||tx.activity_code||"Handling",
++          name:[tx.gang_code,names.get(tx.gang_id)].filter(Boolean).join(" — ")||"Unassigned",
++          planned:tx.planned_bags||0,actual:tx.actual_bags||0,done:false});
++      }
++    }));
++  }
++  return items.sort((a,b)=>b.date.localeCompare(a.date));
++}
++
++export function summarize(items:Item[],gangs:boolean,from:string,to:string,search:string) {
++  const query=search.toLowerCase().trim();
++  const selected=items.filter(r=>(!from||r.date>=from)&&(!to||r.date<=to)&&
++    [r.name,r.info,r.op,r.date].some(v=>v.toLowerCase().includes(query)));
++  const groups=new Map<string,Item[]>();
++  const details=new Map<string,Item[]>();
++  const sum=(rows:Item[],k:"planned"|"actual")=>rows.reduce((n,r)=>n+r[k],0);
++  for (const r of selected) {
++    const key=JSON.stringify([r.name,r.op,r.date,r.info]);
++    if (!groups.has(r.name)) groups.set(r.name,[]);
++    if (!details.has(key)) details.set(key,[]);
++    groups.get(r.name)!.push(r);
++    details.get(key)!.push(r);
++  }
++  const count=(rows:Item[])=>new Set(rows.map(r=>r.op)).size;
++  const totals:Row[]=Array.from(groups,([name,rows])=>{
++    const done=rows.filter(r=>r.done).length;
++    return gangs ? [name,count(rows),rows.length,sum(rows,"planned"),sum(rows,"actual")] :
++      [name,rows[0].info,rows.length,done,rows.length-done,sum(rows,"planned"),sum(rows,"actual"),Array.from(new Set(rows.map(r=>r.op))).join("; ")];
++  });
++  const lines=gangs ? Array.from(details.values(),rows=>{
++    const r=rows[0];
++    return [r.date,r.name,r.op,r.info,rows.length,sum(rows,"planned"),sum(rows,"actual")];
++  }):totals;
++  const metrics=gangs ? {"Gang groups":groups.size,"Operations":count(selected),"Planned bags":sum(selected,"planned"),"Actual bags":sum(selected,"actual")} :
++    {"Trucks":groups.size,"Trips":selected.length,"Completed":selected.filter(r=>r.done).length,"Bags loaded":sum(selected,"planned"),"Bags unloaded":sum(selected,"actual")};
++  return {lines,totals,metrics};
++}
++function exportCsv(name:string, rows:Row[]) {
++  const csv=rows.map(row=>row.map(cell=>{
++    const value=String(cell).replace(/^\s*[=+@-]/,"'$&").replace(/"/g,'""');
++    return '"'+value+'"';
++  }).join(",")).join("\r\n");
++  const link=document.createElement("a");
++  link.download=name+"-"+todayIst()+".csv";
++  link.href=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
++  link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
++}
++function Table({head,rows}:{head:string[];rows:Row[]}) {
++  return <div className="fci-gt-tbl-wrap"><table className="fci-gt-tbl">
++    <thead><tr>{head.map(h=><th key={h}>{h}</th>)}</tr></thead>
++    <tbody>{rows.map((row,i)=><tr key={i}>{row.map((value,k)=><td key={k}>{value}</td>)}</tr>)}</tbody>
++  </table></div>;
++}
++function Report({close}:{close:()=>void}) {
++  const [gangs,setGangs]=useState(true);
++  const [from,setFrom]=useState("");
++  const [to,setTo]=useState("");
++  const [search,setSearch]=useState("");
++  const [version,refresh]=useState(0);
++  const [result,setResult]=useState<{gangs:boolean;items:Item[];error?:string}>();
++  useEffect(()=>{
++    const controller=new AbortController();
++    setResult(undefined);
++    loadItems(gangs,controller.signal).then(items=>{
++      if (!controller.signal.aborted) setResult({gangs,items});
++    }).catch(()=>{
++      if (!controller.signal.aborted) setResult({gangs,items:[],error:"Could not load the complete report. Refresh to try again."});
++    });
++    return ()=>controller.abort();
++  },[gangs,version]);
++  const invalid=!!to&&from>to;
++  const ready=result?.gangs===gangs&&!result.error&&!invalid;
++  const {totals,lines,metrics}=summarize(ready?result.items:[],gangs,from,to,search);
++  const head=gangs?["Work date","Gang","Operation","Activity","Entries","Planned bags","Actual bags"]:
++    ["Truck","Driver","Trips","Completed","In transit","Bags loaded","Bags unloaded","Operations"];
++  return createPortal(<div className="fci-gt-backdrop" style={{display:"flex"}} onClick={e=>{if (e.target===e.currentTarget) close();}}
++    onKeyDown={e=>{if(e.key==="Escape") close();}}>
++    <section className="fci-gt-card" role="dialog" aria-modal="true" aria-label="Gang and truck reports">
++      <div className="fci-gt-head">
++        <div><h3>{gangs?"Gang work by operation":"Truck trips by vehicle"}</h3>
++          <p>{from||"Start"} to {to||"latest"} · {gangs?"Handling entries by work date, including pending verification":"Trips by trip date"} · Excludes cancellations</p></div>
++        <button autoFocus type="button" className="fci-gt-close no-print" aria-label="Close" onClick={close}>×</button>
++      </div>
++      <div className="fci-gt-tabs no-print">{["Gang Work","Truck Trips Done"].map((tab,i)=>
++        <button key={tab} type="button" className={"fci-gt-tab"+(gangs===(i===0)?" active":"")}
++          onClick={()=>{setGangs(i===0);setSearch("");}}>{tab}</button>)}</div>
++      <div className="fci-gt-filters no-print">
++        <label>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
++        <label>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
++        <input type="search" aria-label="Search gang or truck report" placeholder="Gang, truck or operation" value={search} onChange={e=>setSearch(e.target.value)}/>
++        <button className="fci-gt-primary" onClick={()=>refresh(v=>v+1)}>Refresh</button>
++        <button className="fci-gt-sec" disabled={!lines.length} onClick={()=>exportCsv(gangs?"gang-work-report":"truck-trips-report",[head,...lines])}>Export CSV</button>
++        <button className="fci-gt-sec" disabled={!lines.length} onClick={()=>window.print()}>Print</button>
++      </div>
++      {ready && <div className="fci-gt-summary">{Object.entries(metrics).map(([k,n])=>
++        <div key={k} className="fci-gt-kpi"><span>{k}</span><strong>{Number(n).toLocaleString("en-IN")}</strong></div>)}</div>}
++      <div className="fci-gt-body">{invalid ? <p role="alert">Check the date range.</p> : result?.error ?
++        <p role="alert" className="fci-gt-err">{result.error}</p> : !ready ? <p>Loading report…</p> : !lines.length ?
++        <p>No matching entries.</p> : <>
++          {gangs && <><h4>Gang totals</h4><Table head={["Gang","Operations","Entries","Planned","Actual"]} rows={totals}/><h4>Work by operation</h4></>}
++          <Table head={head} rows={lines}/>
++        </>}</div>
++    </section>
++  </div>,document.body);
++}
++export function GangTruckReports() {
++  const [open,setOpen]=useState(false);
++  return <><button className="fci-gt-fab no-print" type="button" onClick={()=>setOpen(true)}>Gang &amp; Truck Reports</button>
++    {open && <Report close={()=>setOpen(false)}/>}</>;
++}
+--- a/frontend/src/components/LabourExcelImport.tsx
++++ b/frontend/src/components/LabourExcelImport.tsx
+@@ -1,3 +1,4 @@
++import { useChoice } from "../services/entry";
+ import { useEffect, useRef, useState } from "react";
+ import { apiFetch, downloadFile } from "../services/api";
+ import type { MasterBundle } from "../types";
+@@ -14,7 +15,7 @@
+   masters: MasterBundle; gangs: Gang[]; onImported: () => Promise<void>;
+ }) {
+   const [file, setFile] = useState<File | null>(null);
+-  const [contractor, setContractor] = useState("");
++  const [contractor, setContractor] = useChoice(masters.contractors);
+   const [gang, setGang] = useState("");
+   const [preview, setPreview] = useState<Preview | null>(null);
+   const [busy, setBusy] = useState(false);
+--- a/frontend/src/components/ReceiptGangWorkDone.tsx
++++ b/frontend/src/components/ReceiptGangWorkDone.tsx
+@@ -45,6 +45,8 @@
+     <p className="text-sm">{issue ? "Truck" : "Wagon"} <b>{issue ? assignment.truck_number : assignment.wagon_number}</b> · Gang <b>{assignment.gang_code}</b> · {assignment.handling_activity} · {assignment.planned_bags} bags allotted</p>
+     <fieldset disabled={saving || locked} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 disabled:opacity-60">
+       <label className="text-xs font-medium">{issue ? "Actual bags loaded" : "Actual bags worked"}<input autoFocus className={field} type="number" inputMode="numeric" min="1" max="2147483647" step="1" required value={actual} onChange={(e) => setActual(e.target.value)} /></label>
++      {assignment.planned_bags > 0 && <button type="button" className="touch-btn self-end text-fci-700 bg-white border text-sm"
++        onClick={() => setActual(String(assignment.planned_bags))}>Use allotted count ({assignment.planned_bags})</button>}
+       <label className="text-xs font-medium">Work date (IST)<input className={field} type="date" min={operationDate} max={today} required value={workDate} onChange={(e) => setWorkDate(e.target.value)} /></label>
+       <label className="text-xs font-medium">Work remarks<input className={field} maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></label>
+       {!issue && boundaryWork.has(assignment.activity_code) && <label className="sm:col-span-2 lg:col-span-3 text-sm flex gap-2 items-start">
+--- a/frontend/src/components/ReceiptWagonAssignment.tsx
++++ b/frontend/src/components/ReceiptWagonAssignment.tsx
+@@ -1,3 +1,4 @@
++import { useChoice } from "../services/entry";
+ import { useEffect, useRef, useState, type FormEvent } from "react";
+ import { apiFetch } from "../services/api";
+ import type { MasterBundle } from "../types";
+@@ -18,9 +19,7 @@
+ 
+ export function ReceiptWagonAssignment({ kind = "RECEIPT", operation, wagons, gangs, trucks, activities, onAssigned }: Props) {
+   const [wagon, setWagon] = useState("");
+-  const [gang, setGang] = useState("");
+   const [workCode, setWorkCode] = useState("");
+-  const [truck, setTruck] = useState("");
+   const [bags, setBags] = useState("");
+   const [busy, setBusy] = useState(false);
+   const [notice, setNotice] = useState("");
+@@ -36,6 +35,8 @@
+   const options = gangs.filter((g) => g.contractor_id === operation.contractor_id &&
+     (g.assigned_depot_id == null || g.assigned_depot_id === operation.depot_id) && g.availability_status !== "INACTIVE");
+   const truckOptions = trucks.filter((t) => t.contractor_id === operation.contractor_id && t.status !== "UNAVAILABLE");
++  const [gang, setGang] = useChoice(options);
++  const [truck, setTruck] = useChoice(truckOptions);
+   const blocked = operation.is_locked ? `This ${issue ? "issue" : "receipt"} is locked.`
+     : !options.length ? "Add an active gang for this contractor and depot first."
+     : issue && !truckOptions.length ? "Add or import an active truck for this contractor first."
+@@ -50,6 +51,11 @@
+       setBags(selected?.expected_bags ? String(selected.expected_bags) : "");
+     }
+   }
++
++  useEffect(() => {
++    if (!issue && wagons.length === 1 && !wagon) chooseWagon(String(wagons[0].id));
++    if (workOptions.length === 1 && !workCode) setWorkCode(workOptions[0][0]);
++  }, [issue, wagons, wagon, activities, workCode]);
+ 
+   async function assign(event: FormEvent<HTMLFormElement>) {
+     event.preventDefault();
+--- a/frontend/src/index.css
++++ b/frontend/src/index.css
+@@ -25,3 +25,16 @@
+     margin: 12mm;
+   }
+ }
++
++/* Keep long contract and operation names inside small screens. */
++form :is(label, fieldset, select, input, textarea) {
++  min-width: 0;
++  max-width: 100%;
++}
++button:disabled { cursor: not-allowed; opacity: .55; }
++@media screen and (max-width: 640px) {
++  form :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="file"])) {
++    font-size: 16px;
++    min-height: 44px;
++  }
++}
+--- a/frontend/src/pages/AdminBillingPage.tsx
++++ b/frontend/src/pages/AdminBillingPage.tsx
+@@ -1,3 +1,4 @@
++import { todayIst, useChoice, workPeriod } from "../services/entry";
+ import { WorkslipPhotoBill } from "../components/WorkslipPhotoBill";
+ import { AddContractForm } from "../components/AddContractForm";
+ import React, { useEffect, useState } from "react";
+@@ -5,30 +6,42 @@
+ import { apiFetch, downloadFile } from "../services/api";
+ import { MasterBundle } from "../types";
+ 
++const field = "block w-full min-w-0 rounded-lg border bg-white h-11 px-2 text-sm";
++type Slip = { id: number; contractor_id: number; contract_id: number; depot_id: number; workslip_number: string;
++  contractor_name: string; contract_number: string; depot_name: string; total_amount: string; period_from: string; period_to: string };
++function compatible(a: Slip, b: Slip) {
++  return a.contract_id === b.contract_id && a.depot_id === b.depot_id && a.contractor_id === b.contractor_id;
++}
++
+ export const WorkslipManagementPage: React.FC<{ masters: MasterBundle }> = ({ masters }) => {
+   const [list, setList] = useState<any[]>([]);
+-  const [contractorId, setContractorId] = useState("");
+-  const [contractId, setContractId] = useState("");
+-  const [depotId, setDepotId] = useState("");
+-  const [periodFrom, setPeriodFrom] = useState(new Date().toISOString().slice(0, 10));
+-  const [periodTo, setPeriodTo] = useState(new Date().toISOString().slice(0, 10));
++  const [contractId, setContractId] = useChoice(masters.contracts);
++  const contract = masters.contracts.find(c => String(c.id) === contractId);
++  const [depot, setDepotId] = useChoice(masters.depots);
++  const depotId = contract?.depot_id == null ? depot : String(contract.depot_id);
++  const [saving, setSaving] = useState(false);
++  const [periodFrom, setPeriodFrom] = useState(todayIst());
++  const [periodTo, setPeriodTo] = useState(todayIst());
+   const [msg, setMsg] = useState("");
+   const [err, setErr] = useState("");
+ 
+   const load = async () => setList(await apiFetch<any[]>("/api/v1/workslips"));
+   useEffect(() => {
+-    load();
++    void load().catch(e => setErr(e.message));
+   }, []);
+ 
+   const generate = async (e: React.FormEvent) => {
+     e.preventDefault();
+     setErr("");
++    if (saving || !contract || !depotId) return;
++    if (!periodFrom || !periodTo || periodFrom > periodTo) { setErr("Check the workslip dates."); return; }
++    setSaving(true); setMsg("");
+     try {
+       const ws = await apiFetch<any>("/api/v1/workslips/generate", {
+         method: "POST",
+         body: JSON.stringify({
+-          workslip_date: new Date().toISOString().slice(0, 10),
+-          contractor_id: Number(contractorId),
++          workslip_date: todayIst(),
++          contractor_id: contract.contractor_id,
+           contract_id: Number(contractId),
+           depot_id: Number(depotId),
+           period_from: periodFrom,
+@@ -37,10 +50,10 @@
+         }),
+       });
+       setMsg(`Generated ${ws.workslip_number} (₹${ws.total_amount})`);
+-      load();
++      await load();
+     } catch (e: any) {
+       setErr(e.message);
+-    }
++    } finally { setSaving(false); }
+   };
+ 
+   const setStatus = async (id: number, status: string) => {
+@@ -58,22 +71,30 @@
+     <div className="space-y-5">
+       {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">{msg}</div>}
+       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{err}</div>}
+-      <form onSubmit={generate} className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+-        <select required value={contractorId} onChange={(e) => setContractorId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-          <option value="">Contractor</option>
+-          {masters.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+-        </select>
+-        <select required value={contractId} onChange={(e) => setContractId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-          <option value="">Contract</option>
+-          {masters.contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_number}</option>)}
+-        </select>
+-        <select required value={depotId} onChange={(e) => setDepotId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-          <option value="">Depot</option>
+-          {masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+-        </select>
+-        <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className="h-10 px-2 rounded-lg border text-sm" />
+-        <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className="h-10 px-2 rounded-lg border text-sm" />
+-        <button type="submit" className="h-10 rounded-lg bg-fci-700 text-white text-sm font-medium">Generate Workslip</button>
++      <form aria-label="Generate workslip" onSubmit={generate} className="bg-white rounded-xl border p-4 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end text-sm">
++        <label className="lg:col-span-2">Contract and contractor
++          <select className={field} required value={contractId} onChange={e => { setContractId(e.target.value); setDepotId(""); }}>
++            <option value="">Select contract</option>
++            {masters.contracts.map(c => <option key={c.id} value={c.id}>{c.contract_number} · {c.contractor_name || masters.contractors.find(r => r.id === c.contractor_id)?.name}</option>)}
++          </select>
++        </label>
++        <label>Depot<select className={field} required disabled={contract?.depot_id != null} value={depotId} onChange={e => setDepotId(e.target.value)}>
++          <option value="">Select depot</option>
++          {masters.depots.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
++        </select></label>
++        <label>Work from<input className={field} type="date" required value={periodFrom} onChange={e => {
++          if (periodFrom === periodTo) setPeriodTo(e.target.value);
++          setPeriodFrom(e.target.value);
++        }} /></label>
++        <label>Work to<input className={field} type="date" required min={periodFrom} value={periodTo} onChange={e => setPeriodTo(e.target.value)} /></label>
++        <div className="flex flex-wrap gap-2 lg:col-span-4">
++          {["Today (IST)", "1st-15th", "16th-End", "Full Month"].map(label =>
++            <button type="button" className="fci-quick-chip" key={label} disabled={saving} onClick={() => {
++              const [start, end] = workPeriod(label);
++              setPeriodFrom(start); setPeriodTo(end);
++            }}>{label}</button>)}
++        </div>
++        <button disabled={saving || !contract || !depotId} type="submit" className="touch-btn bg-fci-700 text-white disabled:opacity-50">Generate Workslip</button>
+       </form>
+ 
+       <div className="bg-white rounded-xl border border-slate-200 p-4 overflow-x-auto">
+@@ -118,13 +139,22 @@
+ 
+ export const BillManagementPage: React.FC<{ masters: MasterBundle }> = ({ masters }) => {
+   const [bills, setBills] = useState<any[]>([]);
+-  const [workslips, setWorkslips] = useState<any[]>([]);
++  const [workslips, setWorkslips] = useState<Slip[]>([]);
+   const [selectedWs, setSelectedWs] = useState<number[]>([]);
+-  const [contractorId, setContractorId] = useState("");
+-  const [contractId, setContractId] = useState("");
+-  const [depotId, setDepotId] = useState("");
+-  const [gstPct, setGstPct] = useState("0");
+-  const [tdsPct, setTdsPct] = useState("0");
++  const [gst, setGst] = useState<string>();
++  const [tds, setTds] = useState<string>();
++  const [saving, setSaving] = useState(false);
++  const chosen = workslips.filter(w => selectedWs.includes(w.id));
++  const first = chosen[0];
++  const contract = masters.contracts.find(c => c.id === first?.contract_id);
++  const from = chosen.map(w => w.period_from).sort()[0];
++  const to = chosen.map(w => w.period_to).sort().reverse()[0];
++  const valid = !!first && chosen.length === selectedWs.length && chosen.every(w =>
++    compatible(w, first) && w.period_from && w.period_to && w.period_from <= w.period_to);
++  function select(ids: number[]) {
++    if (!ids.length) { setGst(undefined); setTds(undefined); }
++    setSelectedWs(ids);
++  }
+   const [msg, setMsg] = useState("");
+   const [err, setErr] = useState("");
+ 
+@@ -132,36 +162,43 @@
+     const [b, w] = await Promise.all([apiFetch<any[]>("/api/v1/bills"), apiFetch<any[]>("/api/v1/workslips?status=APPROVED")]);
+     setBills(b);
+     setWorkslips(w);
++    select([]);
+   };
+   useEffect(() => {
+-    load();
++    void load().catch(e => setErr(e.message));
+   }, []);
+ 
++  const retry = React.useRef({ payload: "", key: "" });
+   const generateBill = async (e: React.FormEvent) => {
+     e.preventDefault();
+     setErr("");
+-    try {
+-      const today = new Date().toISOString().slice(0, 10);
++    if (!valid || saving) return;
++    setSaving(true); setMsg("");
++    try {
++      const today = todayIst();
++      const input = {
++          bill_date: today,
++          contractor_id: first.contractor_id,
++          contract_id: first.contract_id,
++          depot_id: first.depot_id,
++          billing_period_from: from,
++          billing_period_to: to,
++          workslip_ids: selectedWs,
++          gst_percent: gst,
++          tds_percent: tds,
++      };
++      const payload = JSON.stringify(input);
++      if (retry.current.payload !== payload) retry.current = { payload, key: crypto.randomUUID() };
+       const b = await apiFetch<any>("/api/v1/bills/generate", {
+-        method: "POST",
+-        body: JSON.stringify({
+-          bill_date: today,
+-          contractor_id: Number(contractorId),
+-          contract_id: Number(contractId),
+-          depot_id: Number(depotId),
+-          billing_period_from: today,
+-          billing_period_to: today,
+-          workslip_ids: selectedWs,
+-          gst_percent: gstPct,
+-          tds_percent: tdsPct,
+-        }),
++        method: "POST", body: JSON.stringify({ ...input, idempotency_key: retry.current.key }),
+       });
++      retry.current = { payload: "", key: "" };
+       setMsg(`Generated Bill ${b.bill_number} — Net Payable ₹${b.net_payable_amount}`);
+-      setSelectedWs([]);
+-      load();
++      select([]);
++      await load();
+     } catch (e: any) {
+       setErr(e.message);
+-    }
++    } finally { setSaving(false); }
+   };
+ 
+   const transitionBill = async (id: number, status: string) => {
+@@ -186,7 +223,7 @@
+       await apiFetch(`/api/v1/bills/${b.id}/payments`, {
+         method: "POST",
+         body: JSON.stringify({
+-          payment_date: new Date().toISOString().slice(0, 10),
++          payment_date: todayIst(),
+           amount,
+           payment_reference: ref,
+           payment_mode: "NEFT/RTGS",
+@@ -203,39 +240,44 @@
+     <div className="space-y-5">
+       {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">{msg}</div>}
+       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{err}</div>}
+-      <WorkslipPhotoBill onGenerated={load} />
+-      <form onSubmit={generateBill} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+-        <h3 className="text-sm font-bold text-slate-800">Generate Contractor Bill from Approved Unbilled Workslips</h3>
+-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+-          <select required value={contractorId} onChange={(e) => setContractorId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Contractor</option>
+-            {masters.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+-          </select>
+-          <select required value={contractId} onChange={(e) => setContractId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Contract</option>
+-            {masters.contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_number}</option>)}
+-          </select>
+-          <select required value={depotId} onChange={(e) => setDepotId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Depot</option>
+-            {masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+-          </select>
+-          <input type="number" step="0.01" value={gstPct} onChange={(e) => setGstPct(e.target.value)} placeholder="GST %" className="h-10 px-2 rounded-lg border text-sm" />
+-          <input type="number" step="0.01" value={tdsPct} onChange={(e) => setTdsPct(e.target.value)} placeholder="TDS %" className="h-10 px-2 rounded-lg border text-sm" />
+-        </div>
+-        <div className="flex flex-wrap gap-2">
+-          {workslips.map((w) => (
+-            <label key={w.id} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs cursor-pointer bg-slate-50">
+-              <input
+-                type="checkbox"
+-                checked={selectedWs.includes(w.id)}
+-                onChange={(e) => setSelectedWs(e.target.checked ? [...selectedWs, w.id] : selectedWs.filter((x) => x !== w.id))}
+-              />
+-              {w.workslip_number} (₹{w.total_amount})
+-            </label>
+-          ))}
+-        </div>
+-        <button type="submit" disabled={selectedWs.length === 0} className="touch-btn bg-fci-700 text-white text-sm disabled:opacity-50">Generate Bill</button>
++      <form aria-label="Bill approved workslips" onSubmit={generateBill} className="bg-white rounded-xl border p-4 space-y-3 text-sm">
++        <h3 className="font-bold">Bill approved workslips</h3>
++        <p className="text-slate-600">Choose workslips for one contract and depot. Check the dates and tax rates before creating the draft.</p>
++        {!workslips.length && <p>No approved workslips awaiting billing.</p>}
++        <fieldset disabled={saving} className="space-y-3">
++          <div className="max-h-64 overflow-auto divide-y">
++            {workslips.map(w => {
++              const blocked = !!first && !compatible(w, first);
++              return <label key={w.id} className={`flex items-center gap-3 p-2 ${blocked ? "text-slate-500" : "cursor-pointer"}`}>
++                <input type="checkbox" disabled={blocked} checked={selectedWs.includes(w.id)}
++                  onChange={e => select(e.target.checked ? [...selectedWs, w.id] : selectedWs.filter(id => id !== w.id))} />
++                <span className="flex-1"><strong>{w.workslip_number}</strong> · {w.contractor_name} · {w.contract_number} · {w.depot_name}
++                  <span className="block text-xs">{w.period_from} to {w.period_to}{blocked && " · Different contract or depot"}</span></span>
++                <span>₹{w.total_amount}</span>
++              </label>;
++            })}
++          </div>
++          {first && <>
++            <div className="rounded-lg bg-fci-50 p-3">
++              <p className="font-semibold">{chosen.length} selected · {first.contractor_name} · {first.contract_number} · {first.depot_name}</p>
++              {valid ? <p>Billing period {from} to {to}</p> : <p role="alert">Check the workslip dates before billing.</p>}
++              <div className="grid grid-cols-2 gap-3 mt-2">
++                <label>GST %<input type="number" step="0.001" min="0" max="100" required className={field}
++                  value={gst ?? contract?.default_gst_percent ?? ""} onChange={e => setGst(e.target.value)} /></label>
++                <label>TDS %<input type="number" step="0.001" min="0" max="100" required className={field}
++                  value={tds ?? contract?.default_tds_percent ?? ""} onChange={e => setTds(e.target.value)} /></label>
++              </div>
++              <p className="mt-2 text-xs">{gst != null || tds != null ? "Using edited rates" : contract ? "Rates from the saved contract" : "Enter the applicable rates"}</p>
++            </div>
++            <button type="submit" disabled={!valid} className="touch-btn bg-fci-700 text-white disabled:opacity-50">Generate Bill</button>
++            <button type="button" className="touch-btn border ml-2" onClick={() => select([])}>Clear selection</button>
++          </>}
++        </fieldset>
+       </form>
++      <details className="rounded-xl bg-white border p-3">
++        <summary className="text-sm cursor-pointer font-semibold">Find a workslip by photo or number</summary>
++        <WorkslipPhotoBill onGenerated={load} />
++      </details>
+ 
+       <div className="bg-white rounded-xl border border-slate-200 p-4 overflow-x-auto">
+         <table className="w-full text-xs border-collapse">
+@@ -268,7 +310,7 @@
+                     <button onClick={() => transitionBill(b.id, "APPROVED")} className="px-2 py-1 rounded bg-emerald-700 text-white">Approve</button>
+                   )}
+                   {(b.status === "APPROVED" || b.status === "SUBMITTED_FOR_PAYMENT" || b.status === "PARTIALLY_PAID") && (
+-                    <button onClick={() => recordPayment(b)} className="px-2 py-1 rounded bg-sky-700 text-white">Pay</button>
++                    <button onClick={() => recordPayment(b)} className="px-2 py-1 rounded bg-sky-700 text-white">Record payment</button>
+                   )}
+                   <button onClick={() => downloadFile(`/api/v1/bills/${b.id}/export/pdf`, `${b.bill_number}.pdf`)} className="px-2 py-1 rounded bg-slate-800 text-white">PDF</button>
+                   <button onClick={() => downloadFile(`/api/v1/bills/${b.id}/export/excel`, `${b.bill_number}.xlsx`)} className="px-2 py-1 rounded bg-slate-200 text-slate-800">Excel</button>
+@@ -284,7 +326,12 @@
+ };
+ 
+ export const ContractRatePage: React.FC<{ masters: MasterBundle; onRefreshMasters: () => void }> = ({ masters, onRefreshMasters }) => {
+-  const [selectedContractId, setSelectedContractId] = useState<string>("");
++  const [selectedContractId, setSelectedContractId] = useChoice(masters.contracts);
++  const current = masters.contracts.find(c => String(c.id) === selectedContractId);
++  const [effective, setEffective] = useState("");
++  const date = effective || (current && current.commencement_date <= todayIst() && todayIst() <= current.expiry_date ? todayIst() : "");
++  const [error, setError] = useState("");
++  const [savingRate, setSavingRate] = useState(false);
+   const [rates, setRates] = useState<any[]>([]);
+   const [actId, setActId] = useState("");
+   const [schedItem, setSchedItem] = useState("");
+@@ -295,48 +342,58 @@
+   const [sorPct, setSorPct] = useState("0");
+   const [msg, setMsg] = useState("");
+ 
++  const ratesRequest = React.useRef(0);
+   const loadRates = async (cid: string) => {
++    const request = ++ratesRequest.current;
+     if (!cid) return;
+-    setRates(await apiFetch<any[]>(`/api/v1/contracts/${cid}/rates`));
++    const rows = await apiFetch<any[]>(`/api/v1/contracts/${cid}/rates`);
++    if (ratesRequest.current === request) setRates(rows);
+   };
+ 
+   useEffect(() => {
+-    if (selectedContractId) loadRates(selectedContractId);
++    setRates([]);
++    if (selectedContractId) void loadRates(selectedContractId).catch(e => setError(e.message));
+   }, [selectedContractId]);
+ 
+   const addRate = async (e: React.FormEvent) => {
+     e.preventDefault();
+-    await apiFetch("/api/v1/contracts/rates", {
+-      method: "POST",
+-      body: JSON.stringify({
+-        contract_id: Number(selectedContractId),
+-        activity_type_id: Number(actId),
+-        schedule_item_number: schedItem,
+-        description: desc,
+-        unit_of_measurement: unit,
+-        rate_mode: rateMode,
+-        base_rate: baseRate,
+-        sor_percent_adjustment: sorPct,
+-        effective_from: new Date().toISOString().slice(0, 10),
+-        is_billable: true,
+-      }),
+-    });
+-    setSchedItem("");
+-    setDesc("");
+-    setBaseRate("");
+-    setMsg("Contract rate configured.");
+-    loadRates(selectedContractId);
++    if (savingRate) return;
++    setError(""); setMsg(""); setSavingRate(true);
++    try {
++      await apiFetch("/api/v1/contracts/rates", {
++        method: "POST",
++        body: JSON.stringify({
++          contract_id: Number(selectedContractId),
++          activity_type_id: Number(actId),
++          schedule_item_number: schedItem,
++          description: desc,
++          unit_of_measurement: unit,
++          rate_mode: rateMode,
++          base_rate: baseRate,
++          sor_percent_adjustment: rateMode === "FIXED" ? "0" : sorPct || "0",
++          effective_from: date,
++          is_billable: true,
++        }),
++      });
++      setSchedItem("");
++      setActId(""); setDesc("");
++      setBaseRate("");
++      setMsg("Contract rate configured.");
++      await loadRates(selectedContractId);
++    } catch (e: any) { setError(e.message); }
++    finally { setSavingRate(false); }
+   };
+ 
+   return (
+     <div className="space-y-5">
+       {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">{msg}</div>}
++      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+       <AddContractForm masters={masters} onSaved={onRefreshMasters} />
+ 
+       <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+-        <div className="flex items-center gap-3">
++        <div className="flex flex-wrap items-center gap-3">
+           <h3 className="text-sm font-bold text-slate-800">Configure Contractual Rate Schedule</h3>
+-          <select value={selectedContractId} onChange={(e) => setSelectedContractId(e.target.value)} className="h-10 px-3 rounded-lg border text-sm bg-white">
++          <select value={selectedContractId} disabled={savingRate} onChange={(e) => { setSelectedContractId(e.target.value); setEffective(""); setBaseRate(""); setSchedItem(""); setActId(""); setDesc(""); setSorPct("0"); }} className="h-10 px-3 rounded-lg border text-sm bg-white">
+             <option value="">Select Contract</option>
+             {masters.contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_number}</option>)}
+           </select>
+@@ -344,11 +401,15 @@
+ 
+         {selectedContractId && (
+           <>
+-            <form onSubmit={addRate} className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-7 gap-2">
+-              <select required value={actId} onChange={(e) => setActId(e.target.value)} className="h-10 px-2 rounded-lg border text-xs bg-white">
++            <form onSubmit={addRate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
++              <select required value={actId} onChange={(e) => {
++                setActId(e.target.value);
++                setDesc(masters.activityTypes.find(a => String(a.id) === e.target.value)?.name || "");
++              }} className="h-10 px-2 rounded-lg border text-xs bg-white">
+                 <option value="">Activity</option>
+                 {masters.activityTypes.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+               </select>
++              <label className="text-xs">Rate effective from<input className={field} type="date" required value={date} min={current?.commencement_date} max={current?.expiry_date} onChange={e => setEffective(e.target.value)} /></label>
+               <input required value={schedItem} onChange={(e) => setSchedItem(e.target.value)} placeholder="Sch. Item #" className="h-10 px-2 rounded-lg border text-xs" />
+               <input required value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description" className="h-10 px-2 rounded-lg border text-xs" />
+               <select value={unit} onChange={(e) => setUnit(e.target.value)} className="h-10 px-2 rounded-lg border text-xs bg-white">
+@@ -358,14 +419,14 @@
+                 <option value="FIXED">Fixed Rate</option>
+                 <option value="SOR_PERCENT">SOR +/- %</option>
+               </select>
+-              <input required type="number" step="0.0001" value={baseRate} onChange={(e) => setBaseRate(e.target.value)} placeholder="Base Rate (INR)" className="h-10 px-2 rounded-lg border text-xs" />
++              <input required type="number" min="0" step="0.0001" value={baseRate} onChange={(e) => setBaseRate(e.target.value)} placeholder="Base Rate (INR)" className="h-10 px-2 rounded-lg border text-xs" />
+               <div className="flex gap-1">
+-                <input type="number" step="0.01" value={sorPct} onChange={(e) => setSorPct(e.target.value)} placeholder="SOR %" className="h-10 px-2 rounded-lg border text-xs w-16" />
+-                <button type="submit" className="flex-1 h-10 rounded-lg bg-slate-800 text-white text-xs font-medium">Save</button>
++                {rateMode === "SOR_PERCENT" && <input type="number" min="-100" step="0.01" value={sorPct} onChange={(e) => setSorPct(e.target.value)} placeholder="SOR %" className="h-10 px-2 rounded-lg border text-xs w-16" />}
++                <button disabled={savingRate} type="submit" className="flex-1 h-10 rounded-lg bg-slate-800 text-white text-xs font-medium">Save</button>
+               </div>
+             </form>
+ 
+-            <table className="w-full text-xs border-collapse">
++            <div className="overflow-x-auto"><table className="w-full text-xs border-collapse">
+               <thead>
+                 <tr className="bg-slate-100 text-left">
+                   <th className="p-2 border">Sch. Item</th>
+@@ -390,7 +451,7 @@
+                   </tr>
+                 ))}
+               </tbody>
+-            </table>
++            </table></div>
+           </>
+         )}
+       </div>
+--- a/frontend/src/pages/AdminGovernancePage.tsx
++++ b/frontend/src/pages/AdminGovernancePage.tsx
+@@ -1,3 +1,4 @@
++import { todayIst, useChoice, useSuggestedCode } from "../services/entry";
+ import { AddContractForm } from "../components/AddContractForm";
+ import React, { useEffect, useRef, useState } from "react";
+ import { Download, Printer } from "lucide-react";
+@@ -15,7 +16,8 @@
+   const [fullName, setFullName] = useState("");
+   const [tempPass, setTempPass] = useState("");
+   const [roleCode, setRoleCode] = useState("FIELD_USER");
+-  const [depotId, setDepotId] = useState("");
++  const [depotId, setDepotId] = useChoice(roleCode === "FIELD_USER" ? masters.depots : []);
++  const [creating, setCreating] = useState(false);
+   const [newModules, setNewModules] = useState<string[]>(WORK_MODULES.map(([code]) => code));
+   const [msg, setMsg] = useState("");
+   const [err, setErr] = useState("");
+@@ -32,6 +34,8 @@
+   const createUser = async (e: React.FormEvent) => {
+     e.preventDefault();
+     setErr("");
++    if (creating) return;
++    setCreating(true); setMsg("");
+     try {
+       await apiFetch("/api/v1/users", {
+         method: "POST",
+@@ -46,12 +50,12 @@
+       });
+       setUsername("");
+       setFullName("");
+-      setTempPass("");
++      setTempPass(""); setRoleCode("FIELD_USER");
+       setMsg("User account created.");
+       await load();
+     } catch (e: any) {
+       setErr(e.message);
+-    }
++    } finally { setCreating(false); }
+   };
+ 
+   const locationDepot = (loc: AuthUser["locations"][number]) =>
+@@ -121,17 +125,17 @@
+       {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">{msg}</div>}
+       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{err}</div>}
+       <form onSubmit={createUser} className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+-        <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" className="h-10 px-3 rounded-lg border text-sm" />
+-        <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="h-10 px-3 rounded-lg border text-sm" />
+-        <input required type="password" value={tempPass} onChange={(e) => setTempPass(e.target.value)} placeholder="Temp Password (8+ chars)" className="h-10 px-3 rounded-lg border text-sm" />
++        <input autoComplete="off" minLength={3} maxLength={64} required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" className="h-10 px-3 rounded-lg border text-sm" />
++        <input minLength={2} maxLength={150} required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="h-10 px-3 rounded-lg border text-sm" />
++        <input autoComplete="new-password" minLength={8} maxLength={128} required type="password" value={tempPass} onChange={(e) => setTempPass(e.target.value)} placeholder="Temp Password (8+ chars)" className="h-10 px-3 rounded-lg border text-sm" />
+         <select value={roleCode} onChange={(e) => setRoleCode(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+           <option value="FIELD_USER">Field User</option>
+           <option value="ADMIN">Administrator</option>
+         </select>
+-        <select aria-label="Assigned depot" required={roleCode === "FIELD_USER"} value={depotId} onChange={(e) => setDepotId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
++        {roleCode === "FIELD_USER" && <select aria-label="Assigned depot" required={roleCode === "FIELD_USER"} value={depotId} onChange={(e) => setDepotId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+           <option value="">Assigned Depot</option>
+           {masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+-        </select>
++        </select>}
+         {roleCode === "FIELD_USER" && <fieldset className="sm:col-span-3 lg:col-span-6 flex flex-wrap gap-3 text-sm">
+           <legend className="font-semibold mb-2">User work functions</legend>
+           {WORK_MODULES.map(([code, label]) => <label key={code} className="flex items-center gap-1.5">
+@@ -139,7 +143,7 @@
+           </label>)}
+           <p className="w-full text-xs text-slate-600">Users record work only within administrator-created movements in their assigned depots. Movement creation is administrator-only.</p>
+         </fieldset>}
+-        <button type="submit" className="h-10 rounded-lg bg-fci-700 text-white text-sm font-medium">Create User</button>
++        <button disabled={creating} type="submit" className="h-10 rounded-lg bg-fci-700 text-white text-sm font-medium">Create User</button>
+       </form>
+ 
+       {editing && <form aria-label="Edit user work access" onSubmit={saveDepots}
+@@ -267,6 +271,17 @@
+     }
+   }
+ 
++  function runPeriod(period: "today" | "month" | "all") {
++    const to = period === "all" ? "" : todayIst();
++    const from = period === "month" ? to.slice(0, 7) + "-01" : to;
++    setDateFrom(from); setDateTo(to);
++    const qs = new URLSearchParams();
++    if (from) qs.set("date_from", from);
++    if (to) qs.set("date_to", to);
++    if (search.trim()) qs.set("search", search.trim());
++    void load(reportType, 1, qs.toString());
++  }
++
+   const reportOptions = [
+     ["daily_receipt", "Daily Receipt Report"],
+     ["daily_issue", "Daily Issue Report"],
+@@ -290,6 +305,11 @@
+   return (
+     <div className="space-y-4">
+       <div className="no-print bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap gap-2 items-end">
++        <div className="flex flex-wrap gap-2 text-sm col-span-full">
++          <button type="button" disabled={busy} className="px-3 py-2 rounded-lg bg-fci-50 text-fci-700" onClick={() => runPeriod("today")}>Today (IST)</button>
++          <button type="button" disabled={busy} className="px-3 py-2 rounded-lg bg-fci-50 text-fci-700" onClick={() => runPeriod("month")}>This month</button>
++          <button type="button" disabled={busy} className="px-3 py-2 rounded-lg border" onClick={() => runPeriod("all")}>All dates</button>
++        </div>
+         <select aria-label="Report type" value={reportType} onChange={(e) => setReportType(e.target.value)} className="h-10 px-3 rounded-lg border text-sm bg-white">
+           {reportOptions.map(([k, lbl]) => <option key={k} value={k}>{lbl}</option>)}
+         </select>
+@@ -384,20 +404,20 @@
+ };
+ 
+ export const SettingsPage: React.FC<{ masters: MasterBundle; onRefreshMasters: () => Promise<void> }> = ({ masters, onRefreshMasters }) => {
+-  const [depotCode, setDepotCode] = useState("");
+   const [depotName, setDepotName] = useState("");
+-  const [sidingCode, setSidingCode] = useState("");
++  const [depotCode, setDepotCode] = useSuggestedCode(depotName);
+   const [sidingName, setSidingName] = useState("");
++  const [sidingCode, setSidingCode] = useSuggestedCode(sidingName);
+   const [stationName, setStationName] = useState("");
+-  const [sidingDepotId, setSidingDepotId] = useState("");
+-  const [existingSidingId, setExistingSidingId] = useState("");
+-  const [existingSidingDepotId, setExistingSidingDepotId] = useState("");
+-  const [godownDepotId, setGodownDepotId] = useState("");
++  const [sidingDepotId, setSidingDepotId] = useChoice(masters.depots);
++  const [existingSidingId, setExistingSidingId] = useChoice(masters.sidings.filter(s => s.depot_id == null));
++  const [existingSidingDepotId, setExistingSidingDepotId] = useChoice(masters.depots);
++  const [godownDepotId, setGodownDepotId] = useChoice(masters.depots);
+   const [godownNo, setGodownNo] = useState("");
+-  const [ctrCode, setCtrCode] = useState("");
+   const [ctrName, setCtrName] = useState("");
+-  const [commCode, setCommCode] = useState("");
++  const [ctrCode, setCtrCode] = useSuggestedCode(ctrName);
+   const [commName, setCommName] = useState("");
++  const [commCode, setCommCode] = useSuggestedCode(commName);
+   const [msg, setMsg] = useState("");
+   const [err, setErr] = useState("");
+ 
+@@ -430,8 +450,8 @@
+       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+         <form onSubmit={(e) => { e.preventDefault(); run(async () => { await apiFetch("/api/v1/masters/depots", { method: "POST", body: JSON.stringify({ code: depotCode, name: depotName }) }); setDepotCode(""); setDepotName(""); }, "Depot added."); }} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+           <h4 className="text-sm font-bold">Add Depot ({masters.depots.length})</h4>
++          <input required value={depotName} onChange={(e) => setDepotName(e.target.value)} placeholder="Depot Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <input required value={depotCode} onChange={(e) => setDepotCode(e.target.value)} placeholder="Depot Code" className="w-full h-10 px-3 rounded-lg border text-sm" />
+-          <input required value={depotName} onChange={(e) => setDepotName(e.target.value)} placeholder="Depot Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <button type="submit" className="touch-btn w-full bg-fci-700 text-white text-sm">Save Depot</button>
+         </form>
+ 
+@@ -441,8 +461,8 @@
+             <option value="">Select Depot</option>
+             {masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+           </select>
++          <input required value={sidingName} onChange={(e) => setSidingName(e.target.value)} placeholder="Goods Shed / Siding Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <input required value={sidingCode} onChange={(e) => setSidingCode(e.target.value)} placeholder="Siding Code" className="w-full h-10 px-3 rounded-lg border text-sm" />
+-          <input required value={sidingName} onChange={(e) => setSidingName(e.target.value)} placeholder="Goods Shed / Siding Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <input required value={stationName} onChange={(e) => setStationName(e.target.value)} placeholder="Railway Station Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <button type="submit" className="touch-btn w-full bg-fci-700 text-white text-sm">Save Siding</button>
+         </form>
+@@ -459,15 +479,15 @@
+ 
+         <form onSubmit={(e) => { e.preventDefault(); run(async () => { await apiFetch("/api/v1/masters/contractors", { method: "POST", body: JSON.stringify({ code: ctrCode, name: ctrName }) }); setCtrCode(""); setCtrName(""); }, "Contractor added."); }} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+           <h4 className="text-sm font-bold">Add Contractor ({masters.contractors.length})</h4>
++          <input required value={ctrName} onChange={(e) => setCtrName(e.target.value)} placeholder="Contractor Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <input required value={ctrCode} onChange={(e) => setCtrCode(e.target.value)} placeholder="Contractor Code" className="w-full h-10 px-3 rounded-lg border text-sm" />
+-          <input required value={ctrName} onChange={(e) => setCtrName(e.target.value)} placeholder="Contractor Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <button type="submit" className="touch-btn w-full bg-fci-700 text-white text-sm">Save Contractor</button>
+         </form>
+ 
+         <form onSubmit={(e) => { e.preventDefault(); run(async () => { await apiFetch("/api/v1/masters/commodities", { method: "POST", body: JSON.stringify({ code: commCode, name: commName }) }); setCommCode(""); setCommName(""); }, "Commodity added."); }} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
+           <h4 className="text-sm font-bold">Add Commodity ({masters.commodities.length})</h4>
++          <input required value={commName} onChange={(e) => setCommName(e.target.value)} placeholder="Commodity Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <input required value={commCode} onChange={(e) => setCommCode(e.target.value)} placeholder="Commodity Code" className="w-full h-10 px-3 rounded-lg border text-sm" />
+-          <input required value={commName} onChange={(e) => setCommName(e.target.value)} placeholder="Commodity Name" className="w-full h-10 px-3 rounded-lg border text-sm" />
+           <button type="submit" className="touch-btn w-full bg-fci-700 text-white text-sm">Save Commodity</button>
+         </form>
+       </div>
+--- a/frontend/src/pages/DailyIssuePage.tsx
++++ b/frontend/src/pages/DailyIssuePage.tsx
+@@ -1,6 +1,7 @@
++import { todayIst, useChoice, useOperationFields, workflowInput } from "../services/entry";
+ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+ import { apiFetch } from "../services/api";
+-import { operationContractProblem, selectableOperationContracts } from "../services/operationContracts";
++import { operationContractProblem } from "../services/operationContracts";
+ import type { AuthUser, MasterBundle } from "../types";
+ import { IssueGangWorkDone, type ReceiptGangWork } from "../components/ReceiptGangWorkDone";
+ 
+@@ -13,15 +14,11 @@
+   gang_id?: number; gang_code?: string; actual_bags: number; approval_status: string };
+ const field = "block w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-sm";
+ const card = "bg-white rounded-xl border border-slate-200 p-4 space-y-3";
+-const todayIst = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+-
+ export function DailyIssuePage({ user, masters, onRefreshMasters }: {
+   user: AuthUser; masters: MasterBundle; onRefreshMasters: () => Promise<void>;
+ }) {
+   const [day, setDay] = useState(todayIst);
+-  const [contractId, setContractId] = useState("");
+-  const [depotId, setDepotId] = useState("");
+-  const [commodityId, setCommodityId] = useState("");
++  const { contracts, contract, contractId, chooseContract, commodityId, setCommodityId, depotId, setDepotId } = useOperationFields(masters, day);
+   const [issues, setIssues] = useState<Issue[]>([]);
+   const [selected, setSelected] = useState<Issue | null>(null);
+   const [entries, setEntries] = useState<Entry[]>([]);
+@@ -29,8 +26,6 @@
+   const [selectedWork, setSelectedWork] = useState<ReceiptGangWork | null>(null);
+   const [gangs, setGangs] = useState<Gang[]>([]);
+   const [trucks, setTrucks] = useState<Truck[]>([]);
+-  const [gangId, setGangId] = useState("");
+-  const [truckId, setTruckId] = useState("");
+   const [bags, setBags] = useState("");
+   const [creating, setCreating] = useState(false);
+   const [saving, setSaving] = useState(false);
+@@ -45,12 +40,12 @@
+   const activeDay = useRef(day);
+   activeDay.current = day;
+   const busy = creating || saving || workflowBusy || selectedWork !== null;
+-  const contracts = selectableOperationContracts(masters);
+-  const contract = contracts.find((c) => String(c.id) === contractId);
+   const contractProblem = contract ? operationContractProblem(contract, depotId, String(contract.contractor_id), day) : "";
+   const gangOptions = gangs.filter((g) => selected && g.contractor_id === selected.contractor_id
+     && (g.assigned_depot_id == null || g.assigned_depot_id === selected.depot_id) && g.availability_status !== "INACTIVE");
+   const truckOptions = trucks.filter((t) => selected && t.contractor_id === selected.contractor_id && t.status !== "UNAVAILABLE");
++  const [gangId, setGangId] = useChoice(gangOptions);
++  const [truckId, setTruckId] = useChoice(truckOptions);
+   const loads = entries.filter((entry) => entry.activity_code === "GODOWN_TO_TRUCK_LOADING"
+     && entry.truck_id && entry.gang_id && entry.approval_status !== "CANCELLED");
+   const allotments = workRows.filter((row) => row.activity_code === "GODOWN_TO_TRUCK_LOADING");
+@@ -144,9 +139,11 @@
+ 
+   async function workflow(action: string) {
+     if (!selected || mutationPending.current) return;
++    const request = workflowInput(action);
++    if (!request) return;
+     mutationPending.current = true; setWorkflowBusy(true); setError(""); setNotice("");
+     try {
+-      await apiFetch(`/api/v1/operations/${selected.id}/workflow`, { method: "POST", body: JSON.stringify({ action }) });
++      await apiFetch(`/api/v1/operations/${selected.id}/workflow`, { method: "POST", body: JSON.stringify(request) });
+       setNotice(action === "SUBMITTED" ? "Daily issue submitted for verification." : `Daily issue ${action.toLowerCase()}.`);
+       await loadDay(); await openIssue(selected);
+     } catch (e) { setError(e instanceof Error ? e.message : "Could not update the daily issue."); }
+@@ -167,13 +164,8 @@
+     {user.role === "ADMIN" && <form aria-label="Open daily issue" className={card} onSubmit={createDay}>
+       <h2 className="font-bold text-sm">1. Open daily issue</h2>
+       <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 disabled:opacity-60">
+-        <label className="text-xs font-medium">Contract<select aria-label="Daily issue contract" className={field} required value={contract ? contractId : ""} onChange={(e) => {
+-          setContractId(e.target.value);
+-          const c = contracts.find((item) => String(item.id) === e.target.value);
+-          if (c?.depot_id != null) setDepotId(String(c.depot_id));
+-          else if (masters.depots.length === 1) setDepotId(String(masters.depots[0].id));
+-        }}><option value="">Select contract</option>{contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_number}</option>)}</select></label>
+-        <label className="text-xs font-medium">Depot<select className={field} required value={depotId} onChange={(e) => setDepotId(e.target.value)}>
++        <label className="text-xs font-medium">Contract<select aria-label="Daily issue contract" className={field} required value={contract ? contractId : ""} onChange={(e) => chooseContract(e.target.value)}><option value="">Select contract</option>{contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_number}</option>)}</select></label>
++        <label className="text-xs font-medium">Depot<select className={field} required disabled={contract?.depot_id != null} value={depotId} onChange={(e) => setDepotId(e.target.value)}>
+           <option value="">Select depot</option>{masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+         <label className="text-xs font-medium">Commodity<select className={field} required value={commodityId} onChange={(e) => setCommodityId(e.target.value)}>
+           <option value="">Select commodity</option>{masters.commodities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+--- a/frontend/src/pages/LabourTruckPage.tsx
++++ b/frontend/src/pages/LabourTruckPage.tsx
+@@ -1,3 +1,4 @@
++import { todayIst, useChoice, useSuggestedCode } from "../services/entry";
+ import React, { useEffect, useState } from "react";
+ import { apiFetch, downloadFile } from "../services/api";
+ import { MasterBundle } from "../types";
+@@ -7,13 +8,24 @@
+   const [gangs, setGangs] = useState<any[]>([]);
+   const [labourers, setLabourers] = useState<any[]>([]);
+   const [productivity, setProductivity] = useState<any[]>([]);
+-  const [gangCode, setGangCode] = useState("");
+   const [gangName, setGangName] = useState("");
+-  const [contractorId, setContractorId] = useState("");
+-  const [labourCount, setLabourCount] = useState("12");
++  const [gangCode, setGangCode] = useSuggestedCode(gangName);
++  const [contractorId, setContractorId] = useChoice(masters.contractors);
++  const [labourCount, setLabourCount] = useState("");
+   const [labCode, setLabCode] = useState("");
+   const [labName, setLabName] = useState("");
+   const [labGangId, setLabGangId] = useState("");
++  const [labContractor, setLabContractor] = useChoice(masters.contractors);
++  const eligibleGangs = gangs.filter(g => g.availability_status !== "INACTIVE" &&
++    (!labContractor || String(g.contractor_id) === labContractor));
++  const [pending, setPending] = useState(false);
++  async function run(action: () => Promise<void>) {
++    if (pending) return;
++    setPending(true); setLoadError(""); setMsg("");
++    try { await action(); }
++    catch (e) { setLoadError(e instanceof Error ? e.message : "Could not save this entry."); }
++    finally { setPending(false); }
++  }
+   const [msg, setMsg] = useState("");
+   const [loadError, setLoadError] = useState("");
+ 
+@@ -40,27 +52,28 @@
+       body: JSON.stringify({ gang_code: gangCode, gang_name: gangName, contractor_id: Number(contractorId), total_labour_count: Number(labourCount || 0) }),
+     });
+     setGangCode("");
+-    setGangName("");
++    setGangName(""); setLabourCount("");
+     setMsg("Labour gang created.");
+-    load();
++    await load();
+   };
+ 
+   const createLabourer = async (e: React.FormEvent) => {
+     e.preventDefault();
++    if (labGangId && !eligibleGangs.some(g => String(g.id) === labGangId)) throw Error("Choose a gang for this contractor.");
+     await apiFetch("/api/v1/labour/labourers", {
+       method: "POST",
+-      body: JSON.stringify({ labour_code: labCode, full_name: labName, contractor_id: Number(contractorId), current_gang_id: labGangId ? Number(labGangId) : undefined }),
++      body: JSON.stringify({ labour_code: labCode, full_name: labName, contractor_id: Number(labContractor), current_gang_id: labGangId ? Number(labGangId) : undefined }),
+     });
+     setLabCode("");
+     setLabName("");
+     setMsg("Labourer registered.");
+-    load();
++    await load();
+   };
+ 
+   const bulkAttend = async (gid: number) => {
+     const r = await apiFetch<any>("/api/v1/labour/attendance/bulk", {
+       method: "POST",
+-      body: JSON.stringify({ attendance_date: new Date().toISOString().slice(0, 10), shift: "DAY", gang_id: gid, status: "PRESENT" }),
++      body: JSON.stringify({ attendance_date: todayIst(), shift: "DAY", gang_id: gid, status: "PRESENT" }),
+     });
+     setMsg(`Marked ${r.marked_count} labourers PRESENT for gang.`);
+   };
+@@ -71,35 +84,39 @@
+       {loadError && <p role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{loadError}</p>}
+       <LabourExcelImport masters={masters} gangs={gangs} onImported={load} />
+       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+-        <form onSubmit={createGang} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
++        <form onSubmit={(e) => { e.preventDefault(); void run(() => createGang(e)); }} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+           <h3 className="text-sm font-bold text-slate-800">Create Labour Gang</h3>
+           <div className="grid grid-cols-2 gap-2">
++            <input required value={gangName} onChange={(e) => setGangName(e.target.value)} placeholder="Gang Name" className="h-10 px-3 rounded-lg border text-sm" />
+             <input required value={gangCode} onChange={(e) => setGangCode(e.target.value)} placeholder="Gang Code (e.g. G001)" className="h-10 px-3 rounded-lg border text-sm" />
+-            <input required value={gangName} onChange={(e) => setGangName(e.target.value)} placeholder="Gang Name" className="h-10 px-3 rounded-lg border text-sm" />
+             <select required value={contractorId} onChange={(e) => setContractorId(e.target.value)} className="h-10 px-3 rounded-lg border text-sm bg-white">
+               <option value="">Contractor</option>
+               {masters.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+             </select>
+-            <input type="number" min="0" value={labourCount} onChange={(e) => setLabourCount(e.target.value)} placeholder="Labour Count" className="h-10 px-3 rounded-lg border text-sm" />
++            <input type="number" min="0" value={labourCount} onChange={(e) => setLabourCount(e.target.value)} placeholder="Initial count (optional)" className="h-10 px-3 rounded-lg border text-sm" />
+           </div>
+-          <button type="submit" className="touch-btn bg-fci-700 text-white text-sm">Save Gang</button>
++          <button disabled={pending} type="submit" className="touch-btn bg-fci-700 text-white text-sm">Save Gang</button>
+         </form>
+ 
+-        <form onSubmit={createLabourer} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
++        <form onSubmit={(e) => { e.preventDefault(); void run(() => createLabourer(e)); }} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+           <h3 className="text-sm font-bold text-slate-800">Register Labourer</h3>
+           <div className="grid grid-cols-2 gap-2">
+             <input required value={labCode} onChange={(e) => setLabCode(e.target.value)} placeholder="Labour ID" className="h-10 px-3 rounded-lg border text-sm" />
+             <input required value={labName} onChange={(e) => setLabName(e.target.value)} placeholder="Full Name" className="h-10 px-3 rounded-lg border text-sm" />
+-            <select required value={contractorId} onChange={(e) => setContractorId(e.target.value)} className="h-10 px-3 rounded-lg border text-sm bg-white">
++            <select required aria-label="Labour contractor" value={labContractor} onChange={(e) => { setLabContractor(e.target.value); setLabGangId(""); }} className="h-10 px-3 rounded-lg border text-sm bg-white">
+               <option value="">Contractor</option>
+               {masters.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+             </select>
+-            <select value={labGangId} onChange={(e) => setLabGangId(e.target.value)} className="h-10 px-3 rounded-lg border text-sm bg-white">
+-              <option value="">Assign Gang</option>
+-              {gangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code}</option>)}
++            <select aria-label="Labour gang" value={labGangId} onChange={(e) => {
++                setLabGangId(e.target.value);
++                const gang = eligibleGangs.find(g => String(g.id) === e.target.value);
++                if (gang) setLabContractor(String(gang.contractor_id));
++              }} className="h-10 px-3 rounded-lg border text-sm bg-white">
++              <option value="">Gang (optional)</option>
++              {eligibleGangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code} · {g.gang_name} · {g.contractor_name}</option>)}
+             </select>
+           </div>
+-          <button type="submit" className="touch-btn bg-slate-800 text-white text-sm">Register Labourer</button>
++          <button disabled={pending} type="submit" className="touch-btn bg-slate-800 text-white text-sm">Register Labourer</button>
+         </form>
+       </div>
+ 
+@@ -136,7 +153,7 @@
+                   <td className="p-2 border">{g.total_labour_count}</td>
+                   <td className="p-2 border">{g.availability_status}</td>
+                   <td className="p-2 border">
+-                    <button onClick={() => bulkAttend(g.id)} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium">Mark Gang Present</button>
++                    <button disabled={pending} onClick={() => void run(() => bulkAttend(g.id))} className="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium">Mark Gang Present</button>
+                   </td>
+                 </tr>
+               ))}
+@@ -188,9 +205,10 @@
+   rows: { row: number; status: "ready" | "invalid" | "duplicate"; registration_number?: string; detail?: string }[];
+ };
+ 
++const tripField = "block h-11 w-full rounded-lg px-2 border bg-white text-sm";
+ export const TruckManagementPage: React.FC<{ masters: MasterBundle; canImport: boolean }> = ({ masters, canImport }) => {
+   const [truckFile, setTruckFile] = useState<File | null>(null);
+-  const [importContractor, setImportContractor] = useState("");
++  const [importContractor, setImportContractor] = useChoice(masters.contractors);
+   const [preview, setPreview] = useState<TruckPreview | null>(null);
+   const [importBusy, setImportBusy] = useState(false);
+   const [trucks, setTrucks] = useState<any[]>([]);
+@@ -199,14 +217,21 @@
+   const [recon, setRecon] = useState<any[]>([]);
+   const [regNo, setRegNo] = useState("");
+   const [driverName, setDriverName] = useState("");
+-  const [contractorId, setContractorId] = useState("");
++  const [contractorId, setContractorId] = useChoice(masters.contractors);
+ 
+   // Log Truck Trip form
+-  const [tripTruckId, setTripTruckId] = useState("");
+-  const [tripOpId, setTripOpId] = useState("");
+-  const [tripCommId, setTripCommId] = useState("");
+-  const [tripSource, setTripSource] = useState("Railway Siding");
+-  const [tripDest, setTripDest] = useState("Depot Godown");
++  const openOps = ops.filter(o => !o.is_locked && o.status !== "CANCELLED");
++  const [tripOpId, setTripOpId] = useChoice(openOps);
++  const operation = openOps.find(o => String(o.id) === tripOpId);
++  const available = trucks.filter(t => t.contractor_id === operation?.contractor_id && t.status === "AVAILABLE");
++  const [tripTruckId, setTripTruckId] = useChoice(available);
++  const [route, setRoute] = useState<{ id: string; source: string; dest: string }>();
++  const depot = operation?.depot_name || "Depot Godown";
++  const siding = operation?.siding_name || (operation?.operation_subtype?.startsWith("RAILWAY") ? "Railway Siding" : "");
++  const trip = route?.id === tripOpId ? route : operation?.operation_kind === "ISSUE"
++    ? { id: tripOpId, source: depot, dest: operation.destination || siding }
++    : { id: tripOpId, source: siding || operation?.consignor || "", dest: depot };
++  const [savingTrip, setSavingTrip] = useState(false);
+   const [tripLoaded, setTripLoaded] = useState("");
+   const [tripUnloaded, setTripUnloaded] = useState("0");
+   const [msg, setMsg] = useState("");
+@@ -226,7 +251,7 @@
+   };
+ 
+   useEffect(() => {
+-    load();
++    void load().catch(e => setErr(e.message));
+   }, []);
+ 
+   const registerTruck = async (e: React.FormEvent) => {
+@@ -274,16 +299,21 @@
+   const logTrip = async (e: React.FormEvent) => {
+     e.preventDefault();
+     setErr("");
++    if (savingTrip) return;
++    if (!operation || !tripTruckId || !trip.source.trim() || !trip.dest.trim() || Number(tripLoaded) < 1) {
++      setErr("Select an open operation, available truck, route and loaded bags."); return;
++    }
++    setSavingTrip(true); setMsg("");
+     try {
+       const r = await apiFetch<any>("/api/v1/trucks/trips", {
+         method: "POST",
+         body: JSON.stringify({
+-          trip_date: new Date().toISOString().slice(0, 10),
++          trip_date: todayIst(),
+           truck_id: Number(tripTruckId),
+           operation_id: Number(tripOpId),
+-          commodity_id: Number(tripCommId),
+-          source_location: tripSource,
+-          destination_location: tripDest,
++          commodity_id: operation.commodity_id,
++          source_location: trip.source.trim(),
++          destination_location: trip.dest.trim(),
+           bags_loaded: Number(tripLoaded || 0),
+           bags_unloaded: Number(tripUnloaded || 0),
+           status: Number(tripUnloaded || 0) >= Number(tripLoaded || 0) && Number(tripLoaded || 0) > 0 ? "TRIP_COMPLETED" : "IN_TRANSIT",
+@@ -292,19 +322,28 @@
+       setTripLoaded("");
+       setTripUnloaded("0");
+       setMsg(`Logged trip ${r.trip_number}`);
+-      load();
++      setTripTruckId("");
++      await load();
+     } catch (e: any) {
+       setErr(e.message);
++    } finally { setSavingTrip(false); }
++  };
++
++  const completeTrip = async (tr: any) => {
++    const actual = window.prompt("Confirm the actual total bags unloaded for " + tr.trip_number, String(tr.bags_unloaded || tr.bags_loaded));
++    if (actual == null) return;
++    if (!/^\d+$/.test(actual.trim()) || Number(actual) > 2147483647) {
++      setErr("Enter the actual unloaded bags as a whole number."); return;
+     }
+-  };
+-
+-  const completeTrip = async (tr: any) => {
+-    await apiFetch(`/api/v1/trucks/trips/${tr.id}`, {
+-      method: "PATCH",
+-      body: JSON.stringify({ bags_unloaded: tr.bags_loaded, status: "TRIP_COMPLETED" }),
+-    });
+-    setMsg(`Trip ${tr.trip_number} marked completed.`);
+-    load();
++    setErr(""); setSavingTrip(true);
++    try {
++      await apiFetch(`/api/v1/trucks/trips/${tr.id}`, {
++        method: "PATCH", body: JSON.stringify({ bags_unloaded: Number(actual), status: "TRIP_COMPLETED" }),
++      });
++      setMsg(`Trip ${tr.trip_number} marked completed.`);
++      await load();
++    } catch (e: any) { setErr(e.message); }
++    finally { setSavingTrip(false); }
+   };
+ 
+   return (
+@@ -362,26 +401,27 @@
+         <button type="submit" className="touch-btn bg-fci-700 text-white text-sm">Register Truck</button>
+       </form>
+ 
+-      <form onSubmit={logTrip} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
++      <form aria-label="Log truck trip" onSubmit={logTrip} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+         <h3 className="text-sm font-bold text-slate-800">Log Truck Trip</h3>
++        {operation && <p className="text-sm mb-3 text-slate-600">{operation.commodity_name} · {operation.contractor_name} · Check the route before saving.</p>}
+         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+-          <select required value={tripTruckId} onChange={(e) => setTripTruckId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Select Truck</option>
+-            {trucks.map((t) => <option key={t.id} value={t.id}>{t.registration_number} ({t.status})</option>)}
+-          </select>
+-          <select required value={tripOpId} onChange={(e) => setTripOpId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Select Operation</option>
+-            {ops.map((o) => <option key={o.id} value={o.id}>{o.operation_number} ({o.operation_kind})</option>)}
+-          </select>
+-          <select required value={tripCommId} onChange={(e) => setTripCommId(e.target.value)} className="h-10 px-2 rounded-lg border text-sm bg-white">
+-            <option value="">Select Commodity</option>
+-            {masters.commodities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+-          </select>
+-          <input required type="number" inputMode="numeric" min="0" value={tripLoaded} onChange={(e) => setTripLoaded(e.target.value)} placeholder="Bags Loaded" className="h-10 px-3 rounded-lg border text-sm" />
+-          <input value={tripSource} onChange={(e) => setTripSource(e.target.value)} placeholder="Source" className="h-10 px-3 rounded-lg border text-sm" />
+-          <input value={tripDest} onChange={(e) => setTripDest(e.target.value)} placeholder="Destination" className="h-10 px-3 rounded-lg border text-sm" />
+-          <input type="number" inputMode="numeric" min="0" value={tripUnloaded} onChange={(e) => setTripUnloaded(e.target.value)} placeholder="Bags Unloaded" className="h-10 px-3 rounded-lg border text-sm" />
+-          <button type="submit" className="touch-btn bg-slate-800 text-white text-sm">Save Trip</button>
++          <label>Operation<select required className={tripField} value={tripOpId} onChange={(e) => {
++            setTripOpId(e.target.value); setTripTruckId(""); setRoute(undefined); setTripLoaded(""); setTripUnloaded("0");
++          }}>
++            <option value="">{openOps.length ? "Select operation" : "No open operations"}</option>
++            {openOps.map(o => <option key={o.id} value={o.id}>{o.operation_number} · {o.operation_kind} · {o.commodity_name} · {o.depot_name}</option>)}
++          </select></label>
++          <label>Trip truck<select required className={tripField} value={tripTruckId} disabled={!operation} onChange={e => setTripTruckId(e.target.value)}>
++            <option value="">{operation && !available.length ? "No available truck for this contractor" : "Select truck"}</option>
++            {available.map(t => <option key={t.id} value={t.id}>{t.registration_number}</option>)}
++          </select></label>
++          <label>Bags loaded<input required type="number" inputMode="numeric" min="1" max="2147483647" value={tripLoaded} onChange={e => setTripLoaded(e.target.value)} className={tripField} /></label>
++          <label>From<input required className={tripField} value={trip.source} onChange={e => setRoute({ ...trip, source: e.target.value })} /></label>
++          <label>To<input required className={tripField} value={trip.dest} onChange={e => setRoute({ ...trip, dest: e.target.value })} /></label>
++          <label>Bags unloaded<input type="number" inputMode="numeric" min="0" max="2147483647" value={tripUnloaded} onChange={e => setTripUnloaded(e.target.value)} className={tripField} /></label>
++          <button type="button" className="touch-btn border self-end" disabled={!Number(tripLoaded) || savingTrip}
++            onClick={() => setTripUnloaded(tripLoaded)}>Same as Loaded</button>
++          <button type="submit" disabled={savingTrip || !operation || !tripTruckId} className="touch-btn bg-fci-700 text-white disabled:opacity-50">{savingTrip ? "Saving…" : "Save Trip"}</button>
+         </div>
+       </form>
+ 
+@@ -408,8 +448,8 @@
+                   <td className="p-2 border">{tr.bags_loaded} / {tr.bags_unloaded}</td>
+                   <td className="p-2 border">{tr.status}</td>
+                   <td className="p-2 border">
+-                    {tr.status !== "TRIP_COMPLETED" && (
+-                      <button onClick={() => completeTrip(tr)} className="px-2 py-1 rounded bg-emerald-700 text-white">Complete Trip</button>
++                    {!["TRIP_COMPLETED", "CANCELLED"].includes(tr.status) && (
++                      <button disabled={savingTrip} onClick={() => completeTrip(tr)} className="px-2 py-1 rounded bg-emerald-700 text-white">Complete Trip</button>
+                     )}
+                   </td>
+                 </tr>
+--- a/frontend/src/pages/OperationsPage.tsx
++++ b/frontend/src/pages/OperationsPage.tsx
+@@ -1,9 +1,10 @@
++import { todayIst, useOperationFields, workflowInput } from "../services/entry";
+ import { ReceiptWagonAssignment } from "../components/ReceiptWagonAssignment";
+ import { ReceiptGangWorkDone, type ReceiptGangWork } from "../components/ReceiptGangWorkDone";
+ import React, { useEffect, useRef, useState } from "react";
+ import { Plus, Repeat, CheckCircle2, Activity } from "lucide-react";
+ import { apiFetch } from "../services/api";
+-import { operationContractProblem, selectableOperationContracts } from "../services/operationContracts";
++import { operationContractProblem } from "../services/operationContracts";
+ import { getLastQuickSelection, saveLastQuickSelection } from "../services/offlineQueue";
+ import { AuthUser, Language, MasterBundle } from "../types";
+ import { t } from "../i18n/translations";
+@@ -46,15 +47,12 @@
+ 
+   // Create Operation form
+   const [subtype, setSubtype] = useState(kind === "RECEIPT" ? "RAILWAY_RECEIPT" : "RAILWAY_DISPATCH");
+-  const [depotId, setDepotId] = useState("");
+-  const [contractorId, setContractorId] = useState("");
+-  const [contractId, setContractId] = useState("");
+-  const [operationDate, setOperationDate] = useState(() =>
+-    new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
++  const [operationDate, setOperationDate] = useState(todayIst);
++  const { contracts: contractOptions, contract: selectedContract, contractId, chooseContract,
++    commodityId, setCommodityId, depotId, setDepotId } = useOperationFields(masters, operationDate);
++  const contractorId = selectedContract ? String(selectedContract.contractor_id) : "";
+   const [mastersLoading, setMastersLoading] = useState(false);
+   const [mastersError, setMastersError] = useState("");
+-  const contractOptions = selectableOperationContracts(masters);
+-  const selectedContract = contractOptions.find((c) => String(c.id) === contractId);
+   const contractProblem = selectedContract
+     ? operationContractProblem(selectedContract, depotId, contractorId, operationDate)
+     : contractId ? "This contract is no longer available. Select another contract or contact your administrator." : "";
+@@ -74,19 +72,8 @@
+     void refreshContracts();
+   }, [refreshContracts]);
+ 
+-  const chooseContract = (id: string) => {
+-    setContractId(id);
+-    const contract = contractOptions.find((c) => String(c.id) === id);
+-    if (!contract) return;
+-    setContractorId(String(contract.contractor_id));
+-    // Only fill a depot if the selected contract specifies one, or only one is available.
+-    if (contract.depot_id != null) setDepotId(String(contract.depot_id));
+-    else if (!depotId && masters.depots.length === 1) setDepotId(String(masters.depots[0].id));
+-  };
+-
+-  const [commodityId, setCommodityId] = useState("");
+   const [rakeNumber, setRakeNumber] = useState("");
+-  const [expectedBags, setExpectedBags] = useState("1000");
++  const [expectedBags, setExpectedBags] = useState("");
+   const [dispatchSheet, setDispatchSheet] = useState<DispatchSheet | null>(null);
+   const [creating, setCreating] = useState(false);
+   const createPending = useRef(false);
+@@ -94,7 +81,7 @@
+ 
+   // Add Wagon form
+   const [wagonNo, setWagonNo] = useState("");
+-  const [wagonExpBags, setWagonExpBags] = useState("1000");
++  const [wagonExpBags, setWagonExpBags] = useState("");
+ 
+   // Universal Handling Entry (Mobile-first)
+   const [txnWagonId, setTxnWagonId] = useState("");
+@@ -113,7 +100,7 @@
+   const [allocWagonIds, setAllocWagonIds] = useState<number[]>([]);
+   const [allocTruckIds, setAllocTruckIds] = useState<number[]>([]);
+   const [allocActivityId, setAllocActivityId] = useState("");
+-  const [allocPlannedBags, setAllocPlannedBags] = useState("500");
++  const [allocPlannedBags, setAllocPlannedBags] = useState("");
+ 
+   const loadSupportingLists = async () => {
+     const request = ++supportListsRequest.current;
+@@ -148,7 +135,12 @@
+       apiFetch<any[]>(`/api/v1/operations/${opId}/transactions`),
+       apiFetch<any[]>(`/api/v1/operations/${opId}/live-monitor`),
+     ]);
+-    if (selectedOp?.id !== detail.id) setRecordPhysical(false);
++    if (selectedOp?.id !== detail.id) {
++      setRecordPhysical(false); setTxnWagonId(""); setTxnTruckId(""); setTxnGangId(""); setTxnActivityId(""); setTxnBags("");
++      setTxnSource(kind === "RECEIPT" ? "Wagon" : "Godown"); setTxnDest(kind === "RECEIPT" ? "Truck / Platform" : "Wagon / Truck");
++      setAllocGangId(""); setAllocWagonIds([]); setAllocTruckIds([]); setAllocActivityId(""); setAllocPlannedBags("");
++      setWagonNo(""); setWagonExpBags("");
++    }
+     setSelectedOp(detail);
+     setWagons(wList);
+     setTxns(txList);
+@@ -222,7 +214,7 @@
+         created = await apiFetch<any>("/api/v1/operations", { method: "POST", body: JSON.stringify(payload) });
+       }
+       form.reset();
+-      setRakeNumber("");
++      setRakeNumber(""); setExpectedBags("");
+       setDispatchSheet(null);
+       receiptRequestKey.current = "";
+       setMsg(`Created ${created.operation_number}${dispatchSheet ? ` with ${created.planned_wagons} wagons from the dispatch sheet. Select a wagon below to assign a gang or truck.` : ""}`);
+@@ -252,7 +244,7 @@
+           expected_bags: Number(wagonExpBags || 0),
+         }),
+       });
+-      setWagonNo("");
++      setWagonNo(""); setWagonExpBags("");
+       await loadSelected(selectedOp.id);
+     } catch (e: any) {
+       setErr(e.message);
+@@ -279,7 +271,7 @@
+       actual_bags: Number(txnBags || 0),
+       record_physical_movement: recordPhysical,
+     };
+-    saveLastQuickSelection({ txnWagonId, txnTruckId, txnGangId, txnActivityId, txnSource, txnDest });
++
+     try {
+       const r = await apiFetch<any>("/api/v1/operations/transactions", {
+         method: "POST",
+@@ -287,6 +279,7 @@
+         queueOfflineOnFail: true,
+         offlineLabel: `${kind} Handling (${txnBags} bags)`,
+       });
++      saveLastQuickSelection({ operation: selectedOp.id, owner: user.id, txnWagonId, txnTruckId, txnGangId, txnActivityId, txnSource, txnDest });
+       setTxnBags("");
+       setRecordPhysical(false);
+       if (r.queuedOffline) {
+@@ -306,12 +299,15 @@
+ 
+   const repeatLast = () => {
+     const last = getLastQuickSelection();
+-    if (!last) return;
+-    setRecordPhysical(false);
+-    if (last.txnWagonId) setTxnWagonId(String(last.txnWagonId));
+-    if (last.txnTruckId) setTxnTruckId(String(last.txnTruckId));
+-    if (last.txnGangId) setTxnGangId(String(last.txnGangId));
+-    if (last.txnActivityId) setTxnActivityId(String(last.txnActivityId));
++    if (!last || last.operation !== selectedOp?.id || last.owner !== user.id) {
++      setErr("Save a handling entry for this operation first."); return;
++    }
++    setErr(""); setRecordPhysical(false);
++    const valid = (rows: { id: number }[], value: unknown) => rows.some(r => String(r.id) === value) ? String(value) : "";
++    setTxnWagonId(valid(wagons, last.txnWagonId));
++    setTxnTruckId(valid(matchingTrucks, last.txnTruckId));
++    setTxnGangId(valid(matchingGangs, last.txnGangId));
++    setTxnActivityId(valid(filteredActivities, last.txnActivityId));
+     if (last.txnSource) setTxnSource(String(last.txnSource));
+     if (last.txnDest) setTxnDest(String(last.txnDest));
+   };
+@@ -332,7 +328,7 @@
+           planned_bags: Number(allocPlannedBags || 0),
+         }),
+       });
+-      setMsg("Gang allocation saved.");
++      setAllocPlannedBags(""); setMsg("Gang allocation saved.");
+       await loadSelected(selectedOp.id);
+     } catch (e: any) {
+       setErr(e.message);
+@@ -383,9 +379,11 @@
+   const handleWorkflow = async (action: string) => {
+     if (!selectedOp) return;
+     try {
++      const request = workflowInput(action);
++      if (!request) return;
+       await apiFetch(`/api/v1/operations/${selectedOp.id}/workflow`, {
+         method: "POST",
+-        body: JSON.stringify({ action }),
++        body: JSON.stringify(request),
+       });
+       setMsg(`Operation status updated to ${action}`);
+       await loadSelected(selectedOp.id);
+@@ -402,11 +400,15 @@
+ 
+   const filteredActivities = masters.activityTypes.filter((a) => a.category === kind || a.category === "BOTH");
+ 
++  const matchingTrucks = trucks.filter(t => t.contractor_id === selectedOp?.contractor_id && t.status !== "UNAVAILABLE");
++  const matchingGangs = gangs.filter(g => g.contractor_id === selectedOp?.contractor_id && g.availability_status !== "INACTIVE"
++    && (g.assigned_depot_id == null || g.assigned_depot_id === selectedOp?.depot_id));
++
+   const advancedAllocationForm = (
+             <form onSubmit={handleAllocateGang} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+               <select required value={allocGangId} onChange={(e) => setAllocGangId(e.target.value)} className="h-11 px-3 rounded-lg border border-slate-300 text-sm bg-white">
+                 <option value="">Select Gang</option>
+-                {gangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code} ({g.availability_status})</option>)}
++                {matchingGangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code} ({g.availability_status})</option>)}
+               </select>
+               <select
+                 multiple
+@@ -422,14 +424,14 @@
+                 onChange={(e) => setAllocTruckIds(Array.from(e.target.selectedOptions, (o) => Number(o.value)))}
+                 className="h-20 px-2 py-1 rounded-lg border border-slate-300 text-xs bg-white"
+               >
+-                {trucks.map((tr) => <option key={tr.id} value={tr.id}>Truck: {tr.registration_number}</option>)}
++                {matchingTrucks.map((tr) => <option key={tr.id} value={tr.id}>Truck: {tr.registration_number}</option>)}
+               </select>
+               <select required value={allocActivityId} onChange={(e) => setAllocActivityId(e.target.value)} className="h-11 px-3 rounded-lg border border-slate-300 text-sm bg-white">
+                 <option value="">Select Activity</option>
+                 {filteredActivities.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+               </select>
+               <div className="flex flex-col gap-2">
+-                <input type="number" inputMode="numeric" min="0" value={allocPlannedBags} onChange={(e) => setAllocPlannedBags(e.target.value)} placeholder="Planned Bags" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
++                <input required type="number" inputMode="numeric" min="1" value={allocPlannedBags} onChange={(e) => setAllocPlannedBags(e.target.value)} placeholder="Planned Bags" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
+                 <button type="submit" className="h-10 rounded-lg bg-slate-800 text-white text-xs font-medium">Allocate Gang</button>
+               </div>
+             </form>
+@@ -467,15 +469,9 @@
+             </select>
+           </label>
+           <label className="text-xs font-medium text-slate-700">Depot
+-            <select required value={depotId} onChange={(e) => setDepotId(e.target.value)} className={detailInput}>
++            <select required disabled={selectedContract?.depot_id != null} value={depotId} onChange={(e) => setDepotId(e.target.value)} className={detailInput}>
+               <option value="">Select Depot</option>
+               {masters.depots.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+-            </select>
+-          </label>
+-          <label className="text-xs font-medium text-slate-700">Contractor
+-            <select required value={contractorId} onChange={(e) => setContractorId(e.target.value)} className={detailInput}>
+-              <option value="">Select Contractor</option>
+-              {masters.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+             </select>
+           </label>
+           <label className="text-xs font-medium text-slate-700">Operation date (IST)
+@@ -607,10 +603,10 @@
+               </details>
+             </div>
+             <div className="flex flex-wrap gap-2">
+-              <button onClick={() => handleWorkflow("SUBMITTED")} className="touch-btn bg-sky-600 text-white text-xs">Submit to Admin</button>
++              <button disabled={selectedOp.is_locked} onClick={() => handleWorkflow("SUBMITTED")} className="touch-btn bg-sky-600 text-white text-xs">Submit to Admin</button>
+               {user.role === "ADMIN" && (
+                 <>
+-                  <button onClick={() => handleWorkflow("APPROVED")} className="touch-btn bg-emerald-700 text-white text-xs flex items-center gap-1">
++                  <button disabled={selectedOp.is_locked} onClick={() => handleWorkflow("APPROVED")} className="touch-btn bg-emerald-700 text-white text-xs flex items-center gap-1">
+                     <CheckCircle2 className="w-4 h-4" /> Verify &amp; Approve
+                   </button>
+                   <button onClick={() => handleWorkflow("RETURNED")} className="touch-btn bg-amber-600 text-white text-xs">Return for Correction</button>
+@@ -629,7 +625,7 @@
+             <form onSubmit={handleAddWagon} className="flex flex-wrap gap-2">
+               <input required value={wagonNo} onChange={(e) => setWagonNo(e.target.value)} placeholder="Wagon No (e.g. W001)" className="h-10 px-3 rounded-lg border border-slate-300 text-sm" />
+               <input type="number" inputMode="numeric" min="0" value={wagonExpBags} onChange={(e) => setWagonExpBags(e.target.value)} placeholder="Expected Bags" className="h-10 px-3 rounded-lg border border-slate-300 text-sm w-36" />
+-              <button type="submit" className="h-10 px-4 rounded-lg bg-slate-800 text-white text-sm font-medium">Add Wagon</button>
++              <button disabled={selectedOp.is_locked} type="submit" className="h-10 px-4 rounded-lg bg-slate-800 text-white text-sm font-medium">Add Wagon</button>
+             </form>
+             <div className="overflow-x-auto">
+               <table className="w-full text-xs border-collapse">
+@@ -681,7 +677,7 @@
+               }} />}
+             <details className="border-t border-slate-200 pt-2">
+               <summary className="cursor-pointer text-sm font-medium text-slate-700">Advanced multi-wagon or multi-truck allocation</summary>
+-              <div className="pt-3">{advancedAllocationForm}</div>
++              <fieldset disabled={selectedOp.is_locked} className="pt-3">{advancedAllocationForm}</fieldset>
+             </details>
+ 
+             {liveRows.length > 0 && (
+@@ -723,7 +719,7 @@
+                         </td>
+                         <td className="p-2 border">
+                           {!selectedOp.is_locked && (r.status === "ASSIGNED" || r.status === "IN_PROGRESS") && (
+-                            <button onClick={() => kind === "RECEIPT" && r.wagon_number !== "-" ? setReceiptWork(r) : void completeAssignment(r)} className="px-2 py-1 rounded bg-emerald-700 text-white font-medium">{kind === "RECEIPT" && r.wagon_number !== "-" ? "Record work done" : "Complete"}</button>
++                            <button disabled={selectedOp.is_locked} onClick={() => kind === "RECEIPT" && r.wagon_number !== "-" ? setReceiptWork(r) : void completeAssignment(r)} className="px-2 py-1 rounded bg-emerald-700 text-white font-medium">{kind === "RECEIPT" && r.wagon_number !== "-" ? "Record work done" : "Complete"}</button>
+                           )}
+                         </td>
+                       </tr>
+@@ -753,15 +749,15 @@
+               </select>
+               <select value={txnTruckId} onChange={(e) => setTxnTruckId(e.target.value)} className="h-11 px-3 rounded-lg border border-slate-300 text-sm bg-white">
+                 <option value="">Truck (optional)</option>
+-                {trucks.map((tr) => <option key={tr.id} value={tr.id}>{tr.registration_number}</option>)}
++                {matchingTrucks.map((tr) => <option key={tr.id} value={tr.id}>{tr.registration_number}</option>)}
+               </select>
+               <select value={txnGangId} onChange={(e) => setTxnGangId(e.target.value)} className="h-11 px-3 rounded-lg border border-slate-300 text-sm bg-white">
+                 <option value="">Labour Gang (optional)</option>
+-                {gangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code} — {g.gang_name}</option>)}
++                {matchingGangs.map((g) => <option key={g.id} value={g.id}>{g.gang_code} — {g.gang_name}</option>)}
+               </select>
+               <input value={txnSource} onChange={(e) => setTxnSource(e.target.value)} placeholder="Source Location" className="h-11 px-3 rounded-lg border border-slate-300 text-sm" />
+               <input value={txnDest} onChange={(e) => setTxnDest(e.target.value)} placeholder="Destination Location" className="h-11 px-3 rounded-lg border border-slate-300 text-sm" />
+-              <input required type="number" inputMode="numeric" min="0" value={txnBags} onChange={(e) => setTxnBags(e.target.value)} placeholder="Actual Bags Handled" className="h-11 px-3 rounded-lg border border-slate-300 text-sm font-bold" />
++              <input required type="number" inputMode="numeric" min="1" value={txnBags} onChange={(e) => setTxnBags(e.target.value)} placeholder="Actual Bags Handled" className="h-11 px-3 rounded-lg border border-slate-300 text-sm font-bold" />
+               <label className="flex items-center gap-2 text-xs font-medium text-slate-700 px-2">
+                 <input type="checkbox" checked={recordPhysical} onChange={(e) => setRecordPhysical(e.target.checked)} className="w-4 h-4" />
+                 Record one physical stock movement (only if these bags have not already been counted)
+--- /dev/null
++++ b/frontend/src/reports.css
+@@ -0,0 +1,46 @@
++.fci-quick-bar { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; width: 100%; }
++.fci-quick-chip { display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0.3rem 0.7rem; border-radius: 0.5rem; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 0.85rem; font-weight: 700; cursor: pointer; margin-top: 0.35rem; }
++.fci-quick-chip:hover { background: #e2e8f0; }
++.fci-gt-fab { position: fixed; right: 1rem; bottom: 1rem; z-index: 60; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.65rem 1rem; border-radius: 9999px; border: 0; background: #164437; color: #fff; font-size: 0.9rem; font-weight: 700; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); cursor: pointer; }
++.fci-gt-fab:hover { background: #11352b; }
++.fci-gt-backdrop { position: fixed; inset: 0; z-index: 80; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.6); padding: 0.75rem; }
++.fci-gt-card { width: 100%; max-width: 72rem; max-height: 92dvh; background: #fff; border-radius: 1rem; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3); }
++.fci-gt-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.85rem 1rem; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
++.fci-gt-head h3 { margin: 0; font-size: 1.1rem; font-weight: 800; color: #0f172a; }
++.fci-gt-head p { margin: 0.15rem 0 0; font-size: 0.8rem; color: #475569; }
++.fci-gt-close { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 0.5rem; width: 2.25rem; height: 2.25rem; font-weight: 800; cursor: pointer; }
++.fci-gt-tabs { display: flex; gap: 0.5rem; padding: 0.6rem 1rem; border-bottom: 1px solid #e2e8f0; background: #fff; }
++.fci-gt-tab { flex: 1; min-height: 2.5rem; border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 0.5rem; font-weight: 700; font-size: 0.9rem; cursor: pointer; padding: 0.35rem 0.75rem; }
++.fci-gt-tab.active { background: #164437; border-color: #164437; color: #fff; }
++.fci-gt-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding: 0.65rem 1rem; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
++.fci-gt-filters label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; font-weight: 700; color: #334155; }
++.fci-gt-filters input { min-height: 2.25rem; border: 1px solid #cbd5e1; border-radius: 0.45rem; padding: 0.25rem 0.5rem; font-size: 0.85rem; background: #fff; color: #0f172a; }
++.fci-gt-primary { min-height: 2.25rem; padding: 0.3rem 0.85rem; border-radius: 0.45rem; border: 0; background: #164437; color: #fff; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
++.fci-gt-sec { min-height: 2.25rem; padding: 0.3rem 0.75rem; border-radius: 0.45rem; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
++.fci-gt-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; padding: 0.75rem 1rem; background: #fff; border-bottom: 1px solid #e2e8f0; }
++.fci-gt-kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 0.6rem; padding: 0.5rem 0.75rem; }
++.fci-gt-kpi span { display: block; font-size: 0.75rem; color: #64748b; font-weight: 700; }
++.fci-gt-kpi strong { display: block; font-size: 1.15rem; color: #0f172a; font-weight: 800; margin-top: 0.1rem; }
++.fci-gt-body { flex: 1; min-height: 0; overflow: auto; padding: 0.85rem 1rem 1.25rem; -webkit-overflow-scrolling: touch; }
++.fci-gt-body h4 { margin: 0.75rem 0 0.4rem; font-size: 0.95rem; font-weight: 800; color: #0f172a; }
++.fci-gt-body h4:first-child { margin-top: 0; }
++.fci-gt-tbl-wrap { width: 100%; overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 0.5rem; }
++.fci-gt-tbl { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
++.fci-gt-tbl th { background: #f1f5f9; color: #0f172a; text-align: left; padding: 0.5rem 0.65rem; border-bottom: 1px solid #cbd5e1; font-weight: 800; white-space: nowrap; }
++.fci-gt-tbl td { padding: 0.45rem 0.65rem; border-bottom: 1px solid #e2e8f0; color: #1e293b; }
++.fci-gt-muted { color: #64748b; font-size: 0.9rem; padding: 0.5rem 0; }
++.fci-gt-err { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 0.65rem; border-radius: 0.5rem; font-size: 0.9rem; }
++@media (max-width: 800px) { form input:not([type="checkbox"]):not([type="radio"]), form select, form textarea, form button { min-height: 2.75rem; font-size: 16px !important; }
++.fci-quick-chip { min-height: 2.5rem; font-size: 0.9rem !important; }
++.fci-gt-backdrop { padding: 0; }
++.fci-gt-card { max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
++.fci-gt-filters input { flex: 1 1 45%; min-height: 2.5rem; font-size: 16px; } }
++@media (max-width: 767px) { .fci-gt-fab { bottom: 5rem; padding: .5rem .8rem; font-size:.8rem; } }
++@media print {
++  body:has(.fci-gt-backdrop) #root { display: none; }
++  .fci-gt-backdrop, .fci-gt-card, .fci-gt-body, .fci-gt-tbl-wrap {
++    position: static !important; display: block !important; overflow: visible !important; height: auto !important; max-height: none !important;
++  }
++  .fci-gt-tbl { font-size: 8pt; min-width: 0; }
++  .fci-gt-tbl td, .fci-gt-tbl th { white-space: normal; }
++}
+--- /dev/null
++++ b/frontend/src/services/entry.ts
+@@ -0,0 +1,55 @@
++import { useState } from "react";
++import { selectableOperationContracts } from "./operationContracts";
++import type { MasterBundle } from "../types";
++
++export function todayIst(time = new Date()) {
++  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
++}
++
++type Options = ReadonlyArray<{ id: number }>;
++export function onlyId(rows: Options) {
++  return rows.length === 1 ? String(rows[0].id) : "";
++}
++
++export function useChoice(rows: Options) {
++  const [choice, setChoice] = useState("");
++  const id = choice ? (rows.some(r => String(r.id) === choice) ? choice : "") : onlyId(rows);
++  return [id, setChoice] as const;
++}
++
++export function useOperationFields(masters: MasterBundle, day: string) {
++  const contracts = selectableOperationContracts(masters);
++  const [manual, setManual] = useState("");
++  const eligible = contracts.filter(c => c.commencement_date <= day && day <= c.expiry_date);
++  const contractId = manual || onlyId(eligible);
++  const contract = contracts.find(c => String(c.id) === contractId);
++  const [depot, setDepotId] = useChoice(masters.depots);
++  const depotId = contract?.depot_id == null ? depot : String(contract.depot_id);
++  const [commodityId, setCommodityId] = useChoice(masters.commodities);
++  function chooseContract(id: string) {
++    setManual(id);
++    setDepotId("");
++  }
++  return { contracts, contract, chooseContract, contractId, depotId, setDepotId, commodityId, setCommodityId };
++}
++
++export function workflowInput(action: string) {
++  if (action !== "RETURNED") return { action };
++  const remarks = window.prompt("What needs correction? Enter a reason for the field user.")?.trim();
++  return remarks ? { action, remarks } : null;
++}
++
++// Codes remain editable. A manually supplied code takes priority over a suggestion.
++export function useSuggestedCode(name: string) {
++  const [manual, setManual] = useState("");
++  const words = name.toUpperCase().match(/[A-Z0-9]+/g) ?? [];
++  const suggestion = words.length === 1 ? words[0].slice(0, 10) : words.map(w => w.slice(0, 3)).join("-").slice(0, 14);
++  return [manual || suggestion, setManual] as const;
++}
++
++export function workPeriod(period: string, today = todayIst()) {
++  const month = today.slice(0, 7);
++  const end = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
++  if (period === "Today (IST)") return [today, today];
++  return [month + (period === "16th-End" ? "-16" : "-01"), period === "1st-15th" ? month + "-15" : end];
++}

@@ -1,0 +1,98 @@
+--- a/app/routers/trucks.py
++++ b/app/routers/trucks.py
+@@ -262,6 +262,8 @@
+         raise HTTPException(status_code=404, detail="Truck not found.")
+     if op.is_locked:
+         raise HTTPException(403, 'Operation is locked.')
++    if payload.commodity_id != op.commodity_id:
++        raise HTTPException(400, "Use the commodity recorded on this operation.")
+     if truck.contractor_id != op.contractor_id:
+         raise HTTPException(400, 'Truck must belong to the operation contractor.')
+ 
+--- a/app/routers/workslips.py
++++ b/app/routers/workslips.py
+@@ -102,7 +102,24 @@
+     q = db.query(Workslip)
+     if status:
+         q = q.filter(Workslip.status == status.upper())
+-    return [_serialize_workslip(w) for w in q.order_by(Workslip.id.desc()).all()]
++    rows = q.order_by(Workslip.id.desc()).all()
++    # Match the photo review period, including workslips generated without explicit dates.
++    missing = [w.id for w in rows if not w.period_from or not w.period_to]
++    ranges = {}
++    if missing:
++        dates = (db.query(WorkslipTransactionLink.workslip_id, func.min(HandlingTransaction.transaction_date),
++                          func.max(HandlingTransaction.transaction_date))
++                 .join(HandlingTransaction, HandlingTransaction.id == WorkslipTransactionLink.handling_transaction_id)
++                 .filter(WorkslipTransactionLink.workslip_id.in_(missing), WorkslipTransactionLink.is_active.is_(True))
++                 .group_by(WorkslipTransactionLink.workslip_id).all())
++        ranges = {key: (first, last) for key, first, last in dates}
++    result = []
++    for w in rows:
++        first, last = ranges.get(w.id, (None, None))
++        result.append({**_serialize_workslip(w),
++                       "period_from": (w.period_from or first or w.workslip_date).isoformat(),
++                       "period_to": (w.period_to or last or w.workslip_date).isoformat()})
++    return result
+ 
+ 
+ @router.post("/generate", status_code=201)
+--- a/app/routers/labour.py
++++ b/app/routers/labour.py
+@@ -49,6 +49,13 @@
+ def create_labourer(payload: LabourerCreate, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+     require_module_permission('labour')(current_user)
+     enforce_contractor_access(db, current_user, payload.contractor_id)
++    if payload.current_gang_id is not None:
++        selected = db.get(LabourGang, payload.current_gang_id)
++        if (not selected or not selected.is_active or selected.availability_status == "INACTIVE"
++                or selected.contractor_id != payload.contractor_id):
++            raise HTTPException(400, "Choose an active gang for this contractor.")
++        if selected.assigned_depot_id is not None:
++            enforce_depot_access(current_user, selected.assigned_depot_id)
+     code = payload.labour_code.strip().upper()
+     if db.query(Labourer).filter(Labourer.labour_code == code).first():
+         raise HTTPException(status_code=409, detail="Labour ID already exists.")
+--- a/verify.cjs
++++ b/verify.cjs
+@@ -30,7 +30,7 @@
+     const dep=(await api('/api/v1/masters/depots'))[0].id;
+     const contractor=await api('/api/v1/masters/contractors',{code:'CTR',name:'Test Contractor'},201);
+     const commodity=await api('/api/v1/masters/commodities',{code:'TEST',name:'Test Wheat'},201);
+-    const contract=await api('/api/v1/contracts',{contract_number:'TEST/01',contractor_id:contractor.id,depot_id:dep,commencement_date:'2026-01-01',expiry_date:'2027-12-31'},201);
++    const contract=await api('/api/v1/contracts',{contract_number:'TEST/01',default_gst_percent:'5',default_tds_percent:'2',contractor_id:contractor.id,depot_id:dep,commencement_date:'2026-01-01',expiry_date:'2027-12-31'},201);
+     const activities=await api('/api/v1/masters/activity-types');
+     const activity=activities.find(a=>a.code==='PILLING').id;
+     const rate=await api('/api/v1/contracts/rates',{contract_id:contract.id,activity_type_id:activity,schedule_item_number:'TEST/SOR',description:'Test rate',unit_of_measurement:'PER_MT',rate_mode:'SOR_PERCENT',base_rate:'200.0000',sor_percent_adjustment:'10.0000',effective_from:'2026-01-01',is_billable:true},201);
+@@ -47,6 +47,31 @@
+     await api('/api/v1/operations',input,403,'POST',field);
+     await api('/api/v1/operations/transactions',{operation_id:op.id,transaction_date:'2026-01-03',activity_type_id:activity,actual_bags:10,source_location:'Siding',destination_location:'Godown'},201,'POST',field);
+     assert.equal((await api('/api/v1/operations/'+op.id+'/transactions')).length,1);
++    const other=await api('/api/v1/masters/contractors',{code:'CTR2',name:'Second contractor'},201);
++    const gang=await api('/api/v1/labour/gangs',{gang_code:'T01',gang_name:'Test gang',contractor_id:contractor.id,assigned_depot_id:dep},201);
++    const worker={labour_code:'L1',full_name:'Test worker',contractor_id:other.id,current_gang_id:gang.id};
++    await api('/api/v1/labour/labourers',worker,400);
++    await api('/api/v1/labour/labourers',{...worker,contractor_id:contractor.id},201);
++    const truck=await api('/api/v1/trucks',{registration_number:'TEST0001',contractor_id:contractor.id},201);
++    const trip={truck_id:truck.id,operation_id:op.id,commodity_id:commodity.id,trip_date:'2026-01-03',
++      source_location:'Siding',destination_location:'Depot',bags_loaded:10,status:'IN_TRANSIT'};
++    await api('/api/v1/trucks/trips',{...trip,commodity_id:commodity.id+100},400);
++    const saved=await api('/api/v1/trucks/trips',trip,201);
++    await api('/api/v1/trucks/trips/'+saved.id,{bags_unloaded:9,status:'TRIP_COMPLETED'},200,'PATCH');
++    await api('/api/v1/operations/'+op.id+'/workflow',{action:'RETURNED',remarks:'Check the count'});
++    await api('/api/v1/operations/'+op.id+'/workflow',{action:'APPROVED'});
++    const scope={contractor_id:contractor.id,contract_id:contract.id,depot_id:dep};
++    const ws=await api('/api/v1/workslips/generate',{...scope,workslip_date:'2026-01-04'},201);
++    await api('/api/v1/workslips/'+ws.id+'/status',{status:'APPROVED'});
++    const slips=await api('/api/v1/workslips?status=APPROVED');
++    assert.equal(slips[0].period_from,'2026-01-03');
++    assert.equal(slips[0].period_to,'2026-01-03');
++    const billInput={...scope,workslip_ids:[ws.id],bill_date:'2026-02-01',billing_period_from:slips[0].period_from,billing_period_to:slips[0].period_to};
++    const b=await api('/api/v1/bills/generate',billInput,201);
++    assert.equal(Number(b.gst_percent),5); assert.equal(Number(b.tds_percent),2);
++    assert.equal(b.billing_period_from,'2026-01-03');
++    assert.equal((await api('/api/v1/workslips?status=APPROVED')).length,0);
++    await api('/api/v1/bills/generate',billInput,400);
+     const report='/api/v1/reports/daily_receipt';
+     assert.equal((await api(report)).total_count,1);
+     assert.equal((await api(report+'/export/excel')).subarray(0,2).toString(),'PK');
