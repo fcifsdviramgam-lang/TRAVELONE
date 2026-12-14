@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {unzipSync} = require('fflate');
-const filename = 'ketan365_ht_fixes_20261214.zip';
-const digest = '2b6f9ebfa925852106bc532c1c556bd34753bab97d64d5dd398d9f79af8b59ca';
+const filename = 'ketan365_other_operation_20261214.zip';
+const digest = '46f5aa0d428503cf37b3cb553ac95188abfff833e2889673c19fb480fa00a114';
 
 function unpack(storage) {
   const archive = fs.readFileSync(path.join(storage, filename));
