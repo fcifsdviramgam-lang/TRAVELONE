@@ -2,12 +2,10 @@
   "name": "ht-hostinger-launcher",
   "version": "1.0.0",
   "private": true,
-  "engines": {
-    "node": "22.x"
-  },
+  "engines": { "node": "22.x" },
   "scripts": {
     "start": "node server.cjs",
-    "build": "node --check server.cjs && node --check release.cjs"
+    "build": "node --check server.cjs && node --check agent-ready.cjs && node --check release.cjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",
@@ -17,7 +15,5 @@
     "pyodide": "314.0.8",
     "tesseract.js": "7.0.0"
   },
-  "overrides": {
-    "ws": "8.23.2"
-  }
+  "overrides": { "ws": "8.23.2" }
 }
