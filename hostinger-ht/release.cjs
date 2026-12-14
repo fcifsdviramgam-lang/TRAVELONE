@@ -6,6 +6,7 @@ const {createHash} = require('node:crypto');
 const {unzipSync} = require('fflate');
 const filename = 'ketan365_other_operation_admin_shortcut_20261214.zip';
 const digest = 'ad35a39e079563ecdc245226b3c7a45b0023c2173a942abe8f98ce1ccaa83170';
+const startupMigrationDigest = '8cf10f835e908566048648b51bb626b038828e6bfb057599de8ea87a3da6a396';
 
 function unpack(storage) {
   const archive = fs.readFileSync(path.join(storage, filename));
@@ -27,10 +28,18 @@ function unpack(storage) {
   return dest;
 }
 
+function applyStartupMigration(dir) {
+  const migration = fs.readFileSync(path.join(__dirname,'upgrade.py'));
+  if (createHash('sha256').update(migration).digest('hex') !== startupMigrationDigest)
+    throw new Error('Startup migration digest mismatch');
+  fs.writeFileSync(path.join(dir,'app','upgrade.py'),migration,{mode:0o600});
+}
+
 function start() {
   const storage = path.resolve(fs.realpathSync(__dirname),'../../..');
   const dir = unpack(storage);
+  applyStartupMigration(dir);
   const {application,config} = require(path.join(dir,'server.cjs'));
   return application(config(process.env));
 }
-module.exports = {start,unpack};
+module.exports = {start,unpack,applyStartupMigration};
