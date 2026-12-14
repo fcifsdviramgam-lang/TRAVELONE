@@ -1,4 +1,4 @@
-const CACHE_NAME = "fci-ht-pwa-v3";
+const CACHE_NAME = "fci-ht-pwa-v4";
 const CORE_ASSETS = ["/", "/index.html", "/manifest.json"];
 
 self.addEventListener("install", (event) => {

@@ -8,14 +8,18 @@ from app.database import Base, engine, SessionLocal
 from app.spaces import Workspace,scope
 from app.models import User
 
-def _seed_workspace_defaults(conn):
-    """Backfill new master defaults without changing existing workspace data."""
+def _seed_workspace_defaults(conn, workspace_id):
+    """Backfill new master defaults in one workspace without touching its operations."""
     from app.bootstrap import seed_defaults
     with SessionLocal(bind=conn,join_transaction_mode='rollback_only') as db:
-        scope(db,1)
+        scope(db,workspace_id)
         seed_defaults(db)
         db.flush()
         db.commit()
+
+def _seed_all_workspace_defaults(conn):
+    for row in conn.exec_driver_sql('SELECT id FROM ws_spaces ORDER BY id').all():
+        _seed_workspace_defaults(conn,row[0])
 
 def initialize_spaces(isolated):
     if isolated:
@@ -42,7 +46,7 @@ def initialize_spaces(isolated):
                 if sql('SELECT id FROM ws_spaces WHERE id=1').first():
                     if sql("SELECT COUNT(*) FROM ws_users u JOIN ws_roles r ON u.role_id=r.id WHERE u.id=1 AND u.workspace_id=1 AND u.username='admin' AND r.code='ADMIN'").scalar()!=1:
                         raise RuntimeError('Missing owner')
-                    _seed_workspace_defaults(conn)
+                    _seed_all_workspace_defaults(conn)
                     return
                 if sql("SELECT COUNT(*) FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='ADMIN'").scalar()!=1 or not sql("SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=1 AND r.code='ADMIN' AND u.username='admin' AND u.status='ACTIVE' FOR UPDATE").first():
                     raise RuntimeError('Owner review required')
@@ -58,7 +62,7 @@ def initialize_spaces(isolated):
                     sql(f'INSERT INTO `{table.name}` ({names}{extra}) SELECT {names}{value} FROM `{original}`')
                     if sql(f'SELECT COUNT(*) FROM `{table.name}`').scalar()!=sql(f'SELECT COUNT(*) FROM `{original}`').scalar():
                         raise RuntimeError('Workspace copy count mismatch')
-                _seed_workspace_defaults(conn)
+                _seed_all_workspace_defaults(conn)
                 sql("INSERT INTO ws_audit_logs (workspace_id,username,action,entity_type,entity_id,reason,created_at) VALUES (1,'system','WORKSPACES_ENABLED','WORKSPACE','1','Original administrator retained as master.',UTC_TIMESTAMP())")
         finally:
             if conn.in_transaction(): conn.rollback()
